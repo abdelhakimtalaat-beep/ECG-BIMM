@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mailHint } from '../lib/mailHints.ts';
 import { routeLabel, canAnswer, canAssign, canReopen, canResolve, canReturn, canView, showDraft, ticketMessage, ticketNo, validateNew } from '../lib/tickets.ts';
 const adm = { id: 'a', role: 'admin' }, eng = { id: 'e', role: 'bim_specialist' }, req = { id: 'r', role: 'viewer' }, other = { id: 'o', role: 'bim_manager' };
 const t = (status: string) => ({ status, requester_id: 'r', assignee_id: 'e' });
@@ -56,4 +57,12 @@ test('resolved e-mail names the resolver and the reviewer', () => {
   const tk = { ticket_no: 3, title: 'x', project_name: 'P', software: 'Revit', priority: 'Low', problem: 'p' };
   const m = ticketMessage(tk, { kind: 'resolved', answer: 'Do this', hasImage: false, resolvedBy: 'Ali', reviewedBy: 'Abdelhakim' }, 'S', null).text;
   assert.ok(m.includes('Resolved by: Ali') && m.includes('Reviewed by: Abdelhakim') && m.indexOf('Reviewed by') < m.indexOf('Final solution:'));
+});
+test('mail hints name the likely cause', () => {
+  assert.match(mailHint('SMTP timeout'), /smtp.office365.com/);
+  assert.match(mailHint('SMTP 535 5.7.139 Authentication unsuccessful, SmtpClientAuthentication is disabled for the Tenant'), /Authenticated SMTP/);
+  assert.match(mailHint('SMTP 535 5.7.3 Authentication unsuccessful'), /Authenticated SMTP|password/);
+  assert.match(mailHint('SMTP 554 5.2.252 SendAsDenied'), /Send As/);
+  assert.match(mailHint('Mail is not configured'), /redeployed/);
+  assert.equal(mailHint(''), '');
 });
