@@ -56,7 +56,8 @@ export async function sendMail(m: Mail, o: MailOpts = {}): Promise<void> {
       if (stage === 0 && !implicit && /(?:^|\n)STARTTLS/i.test(caps)) { steps.push(['STARTTLS', 220], ['EHLO ecg-bim-portal', 250]); stage = 1; caps = ''; }
       else { rest(); stage = 2; }
     };
-    const timer = setTimeout(() => { sock.destroy(); reject(new Error('SMTP timeout')); }, o.timeoutMs ?? (implicit ? 8000 : 15000));
+    let connected = false; const up = () => { connected = true; }; sock.once('connect', up); sock.once('secureConnect', up);
+    const timer = setTimeout(() => { sock.destroy(); reject(new Error(connected ? `SMTP timeout (connected to ${host}:${port}, but no reply at ${stepName(steps[i]?.[0] ?? null, i)})` : `SMTP timeout (no connection to ${host}:${port})`)); }, o.timeoutMs ?? (implicit ? 8000 : 15000));
     const done = (e?: Error) => { clearTimeout(timer); sock.destroy(); e ? reject(e) : resolve(); };
     const onData = (d: Buffer) => {
       buf += d.toString();

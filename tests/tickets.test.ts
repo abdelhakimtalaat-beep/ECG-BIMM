@@ -78,3 +78,7 @@ test('mail hints for relay servers', () => {
   assert.match(mailHint('SMTP 550 5.7.1 Unable to relay (at RCPT TO)'), /accept mail from the portal/);
   assert.match(mailHint('unable to verify the first certificate'), /certificate/);
 });
+test('mail hints split no-connection from no-reply timeouts', () => {
+  assert.match(mailHint('SMTP timeout (no connection to outlook.ecgsa.com:587)'), /could not open a connection/);
+  assert.match(mailHint('SMTP timeout (connected to x:587, but no reply at EHLO)'), /never answered/);
+});
