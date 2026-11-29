@@ -73,3 +73,8 @@ test('mail hint for 5.2.1 tells sender from recipient', () => {
 test('mail hint for a refused sign-in with 5.2.1', () => {
   assert.match(mailHint('SMTP 550 5.2.1 Mailbox cannot be accessed (at sign-in)'), /refused the sign-in itself/);
 });
+test('mail hints for relay servers', () => {
+  assert.match(mailHint('The server offers sign-in without encryption (no STARTTLS); refusing to send the password'), /STARTTLS/);
+  assert.match(mailHint('SMTP 550 5.7.1 Unable to relay (at RCPT TO)'), /accept mail from the portal/);
+  assert.match(mailHint('unable to verify the first certificate'), /certificate/);
+});

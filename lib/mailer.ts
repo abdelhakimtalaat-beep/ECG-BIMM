@@ -34,30 +34,45 @@ export async function sendMail(m: Mail, o: MailOpts = {}): Promise<void> {
   const from = { email: process.env.SMTP_FROM_EMAIL?.trim() || user, name: o.fromName ?? process.env.SMTP_FROM_NAME ?? 'ECG BIM Portal' };
   const raw = buildMessage(from, m).replace(/\r?\n/g, '\r\n').replace(/^\./gm, '..');
   const host = process.env.SMTP_HOST || 'smtp.gmail.com', port = Number(process.env.SMTP_PORT) || 465;
-  const starttls = !o.connect && (port === 587 || process.env.SMTP_SECURE === 'starttls');   /* Microsoft 365 / most company servers */
-  let sock: Duplex = o.connect ? o.connect() : starttls ? net.connect(port, host) : tls.connect({ host, port, servername: host });
+  /* Port 465 (and the tests) = encrypted from the first byte. Any other port (587 Microsoft 365, 25 company servers) starts plain and switches to TLS with STARTTLS when the server offers it. */
+  const implicit = !!o.connect || port === 465 || process.env.SMTP_SECURE === 'ssl';
+  let sock: Duplex = o.connect ? o.connect() : implicit ? tls.connect({ host, port, servername: host }) : net.connect(port, host);
   await new Promise<void>((resolve, reject) => {
-    const steps: [string | null, number][] = [
-      [null, 220], ['EHLO ecg-bim-portal', 250], ...(starttls ? [['STARTTLS', 220], ['EHLO ecg-bim-portal', 250]] as [string, number][] : []),
-      ...(starttls ? [['AUTH LOGIN', 334], [b64(user), 334], [b64(pass), 235]] as [string, number][] : [[`AUTH PLAIN ${b64(`\0${user}\0${pass}`)}`, 235] as [string, number]]),   /* Microsoft 365 offers LOGIN, not PLAIN */
-      [`MAIL FROM:<${user}>`, 250], [`RCPT TO:<${m.to}>`, 250], ['DATA', 354], [`${raw}\r\n.`, 250], ['QUIT', 221],
-    ];
-    let i = 0, buf = '';
-    const timer = setTimeout(() => { sock.destroy(); reject(new Error('SMTP timeout')); }, o.timeoutMs ?? (starttls ? 15000 : 8000));
+    const steps: [string | null, number][] = [[null, 220], ['EHLO ecg-bim-portal', 250]];
+    let i = 0, buf = '', caps = '', stage = 0, secure = implicit;
+    /* What to send next depends on what the server said in its EHLO reply (STARTTLS, AUTH LOGIN or PLAIN), so the plan is made as the replies arrive. */
+    const rest = () => {
+      const am = /(?:^|\n)AUTH[ =]([^\n]*)/i.exec(caps); const methods = am ? am[1].toUpperCase().split(/\s+/).filter(Boolean) : [];
+      if (methods.length) {
+        if (!secure) throw new Error('The server offers sign-in without encryption (no STARTTLS); refusing to send the password');
+        if (methods.includes('LOGIN') && !(implicit && methods.includes('PLAIN'))) steps.push(['AUTH LOGIN', 334], [b64(user), 334], [b64(pass), 235]);   /* Microsoft 365 offers LOGIN, not PLAIN */
+        else if (methods.includes('PLAIN')) steps.push([`AUTH PLAIN ${b64(`\0${user}\0${pass}`)}`, 235]);
+        else throw new Error(`The server offers no supported sign-in method (${methods.join(' ')})`);
+      } else if (implicit) steps.push([`AUTH PLAIN ${b64(`\0${user}\0${pass}`)}`, 235]);   /* nothing advertised: the usual Gmail-style sign-in */
+      /* else: a relay that takes mail without sign-in (allowed by address) */
+      steps.push([`MAIL FROM:<${from.email}>`, 250], [`RCPT TO:<${m.to}>`, 250], ['DATA', 354], [`${raw}\r\n.`, 250], ['QUIT', 221]);
+    };
+    const plan = () => {
+      if (stage === 0 && !implicit && /(?:^|\n)STARTTLS/i.test(caps)) { steps.push(['STARTTLS', 220], ['EHLO ecg-bim-portal', 250]); stage = 1; caps = ''; }
+      else { rest(); stage = 2; }
+    };
+    const timer = setTimeout(() => { sock.destroy(); reject(new Error('SMTP timeout')); }, o.timeoutMs ?? (implicit ? 8000 : 15000));
     const done = (e?: Error) => { clearTimeout(timer); sock.destroy(); e ? reject(e) : resolve(); };
     const onData = (d: Buffer) => {
       buf += d.toString();
       let nl: number;
       while ((nl = buf.indexOf('\r\n')) >= 0) {
         const line = buf.slice(0, nl); buf = buf.slice(nl + 2);
+        if (steps[i][0]?.startsWith('EHLO')) caps += line.slice(4) + '\n';
         if (/^\d{3}-/.test(line)) continue;                       // multi-line reply, wait for the last line
         const code = Number(line.slice(0, 3));
         if (code !== steps[i][1]) return done(new Error(`SMTP ${line.slice(0, 160)} (at ${stepName(steps[i][0], i)})`));
         const was = steps[i][0]; i++;
+        if (i >= steps.length && stage < 2) { try { plan(); } catch (e: any) { return done(e); } }
         if (i >= steps.length) return done();
         if (was === 'STARTTLS') {   /* the server agreed: switch the same connection to TLS, then say EHLO again */
           buf = ''; sock.removeAllListeners('data'); sock.removeAllListeners('error');
-          const t = tls.connect({ socket: sock as net.Socket, servername: host }); sock = t; t.on('error', done); t.on('data', onData); t.once('secureConnect', () => t.write(steps[i][0] + '\r\n')); return;
+          const t = tls.connect({ socket: sock as net.Socket, servername: host }); sock = t; secure = true; t.on('error', done); t.on('data', onData); t.once('secureConnect', () => t.write(steps[i][0] + '\r\n')); return;
         }
         sock.write(steps[i][0] + '\r\n');
       }
