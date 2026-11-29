@@ -70,3 +70,6 @@ test('mail hint for 5.2.1 tells sender from recipient', () => {
   assert.match(mailHint('SMTP 550 5.2.1 Mailbox cannot be accessed (at MAIL FROM)'), /licence/);
   assert.match(mailHint('SMTP 550 5.2.1 Mailbox cannot be accessed (at RCPT TO)'), /RECIPIENT/);
 });
+test('mail hint for a refused sign-in with 5.2.1', () => {
+  assert.match(mailHint('SMTP 550 5.2.1 Mailbox cannot be accessed (at sign-in)'), /refused the sign-in itself/);
+});
