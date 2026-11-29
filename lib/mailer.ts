@@ -1,5 +1,6 @@
-// Tiny SMTP client (implicit TLS, AUTH PLAIN) so no extra package is needed. Works with a Gmail "app password".
+// Tiny SMTP client (AUTH PLAIN) so no extra package is needed. Port 465 = implicit TLS (Gmail app password); port 587 = STARTTLS (Microsoft 365: SMTP_HOST=smtp.office365.com, SMTP_PORT=587).
 // Configure with env vars SMTP_USER and SMTP_PASS (optional: SMTP_HOST, SMTP_PORT, SMTP_FROM_NAME, SMTP_FROM_EMAIL = the address shown to the reader; it must be allowed by the mail server). Without them mail is switched off.
+import net from 'node:net';
 import tls from 'node:tls';
 import type { Duplex } from 'node:stream';
 
@@ -30,17 +31,18 @@ export async function sendMail(m: Mail, o: MailOpts = {}): Promise<void> {
   if (!user || !pass) throw new Error('Mail is not configured');
   const from = { email: process.env.SMTP_FROM_EMAIL?.trim() || user, name: o.fromName ?? process.env.SMTP_FROM_NAME ?? 'ECG BIM Portal' };
   const raw = buildMessage(from, m).replace(/\r?\n/g, '\r\n').replace(/^\./gm, '..');
-  const sock = o.connect ? o.connect() : tls.connect({ host: process.env.SMTP_HOST || 'smtp.gmail.com', port: Number(process.env.SMTP_PORT) || 465, servername: process.env.SMTP_HOST || 'smtp.gmail.com' });
+  const host = process.env.SMTP_HOST || 'smtp.gmail.com', port = Number(process.env.SMTP_PORT) || 465;
+  const starttls = !o.connect && (port === 587 || process.env.SMTP_SECURE === 'starttls');   /* Microsoft 365 / most company servers */
+  let sock: Duplex = o.connect ? o.connect() : starttls ? net.connect(port, host) : tls.connect({ host, port, servername: host });
   await new Promise<void>((resolve, reject) => {
     const steps: [string | null, number][] = [
-      [null, 220], ['EHLO ecg-bim-portal', 250], [`AUTH PLAIN ${b64(`\0${user}\0${pass}`)}`, 235],
+      [null, 220], ['EHLO ecg-bim-portal', 250], ...(starttls ? [['STARTTLS', 220], ['EHLO ecg-bim-portal', 250]] as [string, number][] : []), [`AUTH PLAIN ${b64(`\0${user}\0${pass}`)}`, 235],
       [`MAIL FROM:<${user}>`, 250], [`RCPT TO:<${m.to}>`, 250], ['DATA', 354], [`${raw}\r\n.`, 250], ['QUIT', 221],
     ];
     let i = 0, buf = '';
-    const timer = setTimeout(() => { sock.destroy(); reject(new Error('SMTP timeout')); }, o.timeoutMs ?? 8000);
+    const timer = setTimeout(() => { sock.destroy(); reject(new Error('SMTP timeout')); }, o.timeoutMs ?? (starttls ? 15000 : 8000));
     const done = (e?: Error) => { clearTimeout(timer); sock.destroy(); e ? reject(e) : resolve(); };
-    sock.on('error', done);
-    sock.on('data', (d) => {
+    const onData = (d: Buffer) => {
       buf += d.toString();
       let nl: number;
       while ((nl = buf.indexOf('\r\n')) >= 0) {
@@ -48,10 +50,16 @@ export async function sendMail(m: Mail, o: MailOpts = {}): Promise<void> {
         if (/^\d{3}-/.test(line)) continue;                       // multi-line reply, wait for the last line
         const code = Number(line.slice(0, 3));
         if (code !== steps[i][1]) return done(new Error(`SMTP ${line.slice(0, 120)}`));
-        i++;
+        const was = steps[i][0]; i++;
         if (i >= steps.length) return done();
+        if (was === 'STARTTLS') {   /* the server agreed: switch the same connection to TLS, then say EHLO again */
+          buf = ''; sock.removeAllListeners('data'); sock.removeAllListeners('error');
+          const t = tls.connect({ socket: sock as net.Socket, servername: host }); sock = t; t.on('error', done); t.on('data', onData); t.once('secureConnect', () => t.write(steps[i][0] + '\r\n')); return;
+        }
         sock.write(steps[i][0] + '\r\n');
       }
-    });
+    };
+    sock.on('error', done);
+    sock.on('data', onData);
   });
 }
