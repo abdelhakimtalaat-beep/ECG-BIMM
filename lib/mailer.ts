@@ -1,4 +1,4 @@
-// Tiny SMTP client (AUTH PLAIN) so no extra package is needed. Port 465 = implicit TLS (Gmail app password); port 587 = STARTTLS (Microsoft 365: SMTP_HOST=smtp.office365.com, SMTP_PORT=587).
+// Tiny SMTP client (AUTH PLAIN on 465, AUTH LOGIN on 587) so no extra package is needed. Port 465 = implicit TLS (Gmail app password); port 587 = STARTTLS (Microsoft 365: SMTP_HOST=smtp.office365.com, SMTP_PORT=587).
 // Configure with env vars SMTP_USER and SMTP_PASS (optional: SMTP_HOST, SMTP_PORT, SMTP_FROM_NAME, SMTP_FROM_EMAIL = the address shown to the reader; it must be allowed by the mail server). Without them mail is switched off.
 import net from 'node:net';
 import tls from 'node:tls';
@@ -36,7 +36,8 @@ export async function sendMail(m: Mail, o: MailOpts = {}): Promise<void> {
   let sock: Duplex = o.connect ? o.connect() : starttls ? net.connect(port, host) : tls.connect({ host, port, servername: host });
   await new Promise<void>((resolve, reject) => {
     const steps: [string | null, number][] = [
-      [null, 220], ['EHLO ecg-bim-portal', 250], ...(starttls ? [['STARTTLS', 220], ['EHLO ecg-bim-portal', 250]] as [string, number][] : []), [`AUTH PLAIN ${b64(`\0${user}\0${pass}`)}`, 235],
+      [null, 220], ['EHLO ecg-bim-portal', 250], ...(starttls ? [['STARTTLS', 220], ['EHLO ecg-bim-portal', 250]] as [string, number][] : []),
+      ...(starttls ? [['AUTH LOGIN', 334], [b64(user), 334], [b64(pass), 235]] as [string, number][] : [[`AUTH PLAIN ${b64(`\0${user}\0${pass}`)}`, 235] as [string, number]]),   /* Microsoft 365 offers LOGIN, not PLAIN */
       [`MAIL FROM:<${user}>`, 250], [`RCPT TO:<${m.to}>`, 250], ['DATA', 354], [`${raw}\r\n.`, 250], ['QUIT', 221],
     ];
     let i = 0, buf = '';

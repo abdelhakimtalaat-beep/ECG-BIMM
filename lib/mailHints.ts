@@ -2,6 +2,7 @@
 export function mailHint(err: string): string {
   const e = err.toLowerCase();
   if (!e) return '';
+  if (e.includes('5.7.4') || e.includes('unrecognized authentication')) return 'The server does not accept this sign-in method. Update lib/mailer.ts (ecg-mail-login.zip) and redeploy.';
   if (e.includes('timeout')) return 'The mail server did not answer. Check SMTP_HOST and SMTP_PORT (Microsoft 365: smtp.office365.com and 587), and that the lib/mailer.ts update (ecg-mail-m365.zip) is deployed. Port 465 does not work with Microsoft 365.';
   if (e.includes('enotfound') || e.includes('getaddrinfo')) return 'The mail server name was not found. Check SMTP_HOST for typing mistakes.';
   if (e.includes('econnrefused') || e.includes('econnreset') || e.includes('etimedout')) return 'The connection was refused or cut. Check SMTP_HOST and SMTP_PORT.';
