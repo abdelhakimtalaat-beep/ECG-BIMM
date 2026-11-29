@@ -26,6 +26,8 @@ export function buildMessage(from: { email: string; name: string }, m: Mail): st
     `Content-Type: text/calendar; charset=UTF-8; method=${m.ics.method}`, 'Content-Transfer-Encoding: base64', '', wrap(b64(m.ics.content)), `--${bd}--`, ''].join('\r\n');
 }
 
+/** Which step the server refused, for the error text (never the password). */
+const stepName = (cmd: string | null, i: number) => (i === 0 || cmd === null ? 'connect' : cmd.startsWith('EHLO') ? 'EHLO' : cmd === 'STARTTLS' ? 'STARTTLS' : cmd.startsWith('MAIL FROM') || cmd.startsWith('RCPT TO') ? cmd.replace(/:<.*$/, '') : cmd === 'DATA' ? 'DATA' : cmd.startsWith('AUTH') || /^[A-Za-z0-9+/=]{6,}$/.test(cmd) ? 'sign-in' : 'sending the message');
 export async function sendMail(m: Mail, o: MailOpts = {}): Promise<void> {
   const user = o.user ?? process.env.SMTP_USER, pass = o.pass ?? process.env.SMTP_PASS;
   if (!user || !pass) throw new Error('Mail is not configured');
@@ -50,7 +52,7 @@ export async function sendMail(m: Mail, o: MailOpts = {}): Promise<void> {
         const line = buf.slice(0, nl); buf = buf.slice(nl + 2);
         if (/^\d{3}-/.test(line)) continue;                       // multi-line reply, wait for the last line
         const code = Number(line.slice(0, 3));
-        if (code !== steps[i][1]) return done(new Error(`SMTP ${line.slice(0, 120)}`));
+        if (code !== steps[i][1]) return done(new Error(`SMTP ${line.slice(0, 160)} (at ${stepName(steps[i][0], i)})`));
         const was = steps[i][0]; i++;
         if (i >= steps.length) return done();
         if (was === 'STARTTLS') {   /* the server agreed: switch the same connection to TLS, then say EHLO again */

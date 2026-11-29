@@ -66,3 +66,7 @@ test('mail hints name the likely cause', () => {
   assert.match(mailHint('Mail is not configured'), /redeployed/);
   assert.equal(mailHint(''), '');
 });
+test('mail hint for 5.2.1 tells sender from recipient', () => {
+  assert.match(mailHint('SMTP 550 5.2.1 Mailbox cannot be accessed (at MAIL FROM)'), /licence/);
+  assert.match(mailHint('SMTP 550 5.2.1 Mailbox cannot be accessed (at RCPT TO)'), /RECIPIENT/);
+});
