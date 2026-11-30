@@ -34,6 +34,21 @@ export const canReopen = (u: Actor, t: TicketLite) => t.status === 'Resolved' &&
 /** The requester must never see an unconfirmed answer or the internal steps. */
 export const showDraft = (u: Actor, t: TicketLite) => isReviewer(u) || (!!t.assignee_id && t.assignee_id === u.id) || t.recipient === true;
 
+/** Watchers follow a ticket by e-mail until it is closed. The requester (and the reviewers) manage the list while the ticket is open. */
+export const MAX_WATCHERS = 10;
+export const canWatch = (u: Actor, t: TicketLite) => t.status !== 'Resolved' && (isReviewer(u) || (!!t.requester_id && t.requester_id === u.id));
+/** Splits what was typed (commas, semicolons, spaces or new lines) into valid, lower-case, unique e-mail addresses. `bad` holds what is not an e-mail address. */
+export function parseWatchers(input: unknown): { emails: string[]; bad: string[] } {
+  const parts = (Array.isArray(input) ? input.map(String) : String(input ?? '').split(/[\s,;]+/)).map((x) => x.trim().replace(/^<|>$/g, '').toLowerCase()).filter(Boolean);
+  const emails: string[] = [], bad: string[] = [];
+  for (const x of parts) { if (/^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]{2,}$/.test(x) && x.length <= 120) { if (!emails.includes(x)) emails.push(x); } else bad.push(x); }
+  return { emails, bad };
+}
+/** The first problem with a list of watchers, or null. */
+export function validateWatchers(input: unknown): string | null {
+  const { emails, bad } = parseWatchers(input); if (bad.length) return `Not a valid e-mail address: ${bad[0]}`; if (emails.length > MAX_WATCHERS) return `You can add up to ${MAX_WATCHERS} watchers`; return null;
+}
+
 export interface NewTicket { project_id: string; ticket_type: string; software: string; title: string; problem: string; priority: string; extension: string; mobile?: string | null }
 /** Returns the first problem with a new ticket, or null. Everything is mandatory except the mobile number and the image. */
 export function validateNew(b: Partial<NewTicket>): string | null {
@@ -50,20 +65,21 @@ const head = (name: string) => [`Hello ${name},`, ''];
 const brief = (t: { ticket_no: number | string; title: string; project_name: string; software: string; priority: string; ticket_type?: string }) => [`Ticket: ${ticketNo(t.ticket_no)} - ${t.title}`, `Type: ${t.ticket_type ?? 'Troubleshooting'}`, `Project: ${t.project_name}`, `Software: ${t.software}`, `Priority: ${t.priority}`];
 type T = { ticket_no: number | string; title: string; project_name: string; software: string; priority: string; problem?: string; ticket_type?: string };
 export type TicketMail =
-  | { kind: 'received' } | { kind: 'new'; by: string; routedTo?: string[]; type?: string } | { kind: 'incoming'; by: string; others: string[] } | { kind: 'assigned'; by: string } | { kind: 'review'; by: string }
-  | { kind: 'returned'; by: string; note: string } | { kind: 'resolved'; answer: string; hasImage: boolean; resolvedBy?: string; reviewedBy?: string } | { kind: 'reopened'; by: string; note: string };
+  | { kind: 'received' } | { kind: 'watching'; by: string } | { kind: 'new'; by: string; routedTo?: string[]; type?: string } | { kind: 'incoming'; by: string; others: string[] } | { kind: 'assigned'; by: string } | { kind: 'review'; by: string }
+  | { kind: 'returned'; by: string; note: string } | { kind: 'resolved'; answer: string; hasImage: boolean; resolvedBy?: string; reviewedBy?: string; watcherOf?: string } | { kind: 'reopened'; by: string; note: string };
 /** Subject and text of each e-mail of the workflow. */
 export function ticketMessage(t: T, m: TicketMail, name: string, link: string | null): { subject: string; text: string } {
   const no = ticketNo(t.ticket_no), open = link ? ['', `Open it in the portal: ${link}`] : [];
   const problem = t.problem ? ['', 'Description:', t.problem] : [];
   switch (m.kind) {
     case 'received': return { subject: `[${no}] We received your ticket: ${t.title}`, text: [...head(name), 'We received your BIM ticket. It was sent to the right engineer; the solution is reviewed and then sent to you by e-mail.', '', ...brief(t), ...open, ...sig].join('\n') };
+    case 'watching': return { subject: `[${no}] You are following a BIM ticket: ${t.title}`, text: [...head(name), `${m.by} added you as a watcher of this BIM ticket. You will get an e-mail when the solution is sent and if the ticket is reopened, until it is closed.`, '', ...brief(t), ...sig].join('\n') };
     case 'new': return { subject: `[${no}] New BIM ticket (${t.priority}): ${t.title}`, text: [...head(name), m.routedTo?.length ? `${m.by} sent a new ticket. It was sent automatically to: ${m.routedTo.join(', ')}.` : `${m.by} sent a new ticket, but no engineer could be found automatically (${routeLabel(m.type ?? t.ticket_type ?? '')}). Please transfer it to an engineer.`, '', ...brief(t), ...problem, ...open].join('\n') };
     case 'incoming': return { subject: `[${no}] New BIM ticket for you (${t.priority}): ${t.title}`, text: [...head(name), `${m.by} sent a ${(t.ticket_type ?? 'Troubleshooting').toLowerCase()} ticket and you are one of the engineers it was sent to${m.others.length ? ` (with ${m.others.join(', ')})` : ''}. Whoever opens it first can write the final solution, or hand it over to a colleague from the org chart. The solution is reviewed before it is sent to the requester.`, '', ...brief(t), ...problem, ...open].join('\n') };
     case 'assigned': return { subject: `[${no}] Ticket transferred to you (${t.priority}): ${t.title}`, text: [...head(name), `${m.by} transferred this ticket to you. Please write the final solution in the portal; it is reviewed before it is sent to the requester.`, '', ...brief(t), ...problem, ...open].join('\n') };
     case 'review': return { subject: `[${no}] Solution waiting for your review: ${t.title}`, text: [...head(name), `${m.by} wrote the final solution of this ticket. Please review it, edit it if needed and confirm to send it to the requester.`, '', ...brief(t), ...open].join('\n') };
     case 'returned': return { subject: `[${no}] Your answer was returned for changes: ${t.title}`, text: [...head(name), `${m.by} returned your answer with this note:`, m.note, '', ...brief(t), ...open].join('\n') };
-    case 'resolved': return { subject: `[${no}] Solution of your ticket: ${t.title}`, text: [...head(name), 'The BIM Department solved your ticket.', '', ...brief(t), ...(m.resolvedBy ? [`Resolved by: ${m.resolvedBy}`] : []), ...(m.reviewedBy ? [`Reviewed by: ${m.reviewedBy}`] : []), '', 'Final solution:', m.answer, ...(m.hasImage ? ['', '(The image is attached to this e-mail.)'] : []), ...open, '', 'If this did not solve the problem, open the ticket in the portal and press Reopen.', ...sig].join('\n') };
+    case 'resolved': return { subject: m.watcherOf ? `[${no}] Ticket closed: ${t.title}` : `[${no}] Solution of your ticket: ${t.title}`, text: [...head(name), m.watcherOf ? `The BIM Department solved the ticket of ${m.watcherOf}, which you were following. The ticket is now closed.` : 'The BIM Department solved your ticket.', '', ...brief(t), ...(m.resolvedBy ? [`Resolved by: ${m.resolvedBy}`] : []), ...(m.reviewedBy ? [`Reviewed by: ${m.reviewedBy}`] : []), '', 'Final solution:', m.answer, ...(m.hasImage ? ['', '(The image is attached to this e-mail.)'] : []), ...(m.watcherOf ? [] : [...open, '', 'If this did not solve the problem, open the ticket in the portal and press Reopen.']), ...sig].join('\n') };
     case 'reopened': return { subject: `[${no}] Ticket reopened: ${t.title}`, text: [...head(name), `${m.by} reopened this ticket:`, m.note, '', ...brief(t), ...open].join('\n') };
   }
 }

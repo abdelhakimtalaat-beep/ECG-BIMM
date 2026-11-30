@@ -2,10 +2,10 @@ import { z } from 'zod';
 import { handle, json, ok } from '@/lib/api';
 import { ApiError, requireTab } from '@/lib/auth';
 import { audit, one, q, tx } from '@/lib/db';
-import { adminsOf, loadImage, mailAdmins, mailReviewers, mailTicket } from '@/lib/ticketMail';
+import { adminsOf, loadImage, mailAdmins, mailReviewers, mailTicket, mailWatchers, watchersOf } from '@/lib/ticketMail';
 import { orgPeople, routeRecipients } from '@/lib/ticketRouting';
 import { actorOf } from '@/lib/ticketAccess';
-import { canAnswer, canAssign, canReopen, canResolve, canReturn, canView, isAdmin, showDraft } from '@/lib/tickets';
+import { canAnswer, canAssign, canReopen, canResolve, canReturn, canView, canWatch, isAdmin, isReviewer, parseWatchers, showDraft, validateWatchers } from '@/lib/tickets';
 
 export const dynamic = 'force-dynamic';
 const uuid = z.string().uuid();
@@ -15,6 +15,7 @@ const act = z.discriminatedUnion('action', [
   z.object({ action: z.literal('answer'), text: z.string().trim().min(3, 'Write the answer').max(8000), image_id: uuid.nullish() }),
   z.object({ action: z.literal('return'), note: z.string().trim().min(3, 'Write what needs to change').max(2000) }),
   z.object({ action: z.literal('resolve'), text: z.string().trim().min(3, 'Write the answer').max(8000), image_id: uuid.nullish() }),
+  z.object({ action: z.literal('watchers'), watchers: z.array(z.string()).max(30) }),
   z.object({ action: z.literal('reopen'), note: z.string().trim().min(3, 'Say why you are reopening it').max(2000) }),
 ]);
 /** An image may be attached when it was uploaded by the person, or already belongs to this query. */
@@ -30,7 +31,8 @@ export async function GET(_: Request, ctx: { params: Promise<{ id: string }> }) 
     if (!canView(me, t)) throw new ApiError(403, 'You cannot open this query');
     const draft = showDraft(me, t); const events = await q(`select at, by_name, action, note from ticket_events where ticket_id=$1 ${draft ? '' : 'and not internal'} order by at`, [id]);
     const { draft_answer, draft_image_id, draft_by, draft_at, recipient, ...pub } = t; const people = canAssign(me, t) ? await orgPeople(me.id) : [];
-    return ok({ ticket: { ...pub, recipient, requester_email: isAdmin(me) || me.reviewer || t.requester_id === me.id ? t.requester_email : null, ...(draft ? { draft_answer, draft_image_id, draft_by, draft_at } : {}), final_answer: t.status === 'Resolved' || draft ? t.final_answer : null }, events, people });
+    const seeWatchers = isReviewer(me) || t.requester_id === me.id; const watchers = seeWatchers ? await watchersOf(id) : [];
+    return ok({ ticket: { ...pub, recipient, watchers, can_watch: canWatch(me, t), requester_email: isAdmin(me) || me.reviewer || t.requester_id === me.id ? t.requester_email : null, ...(draft ? { draft_answer, draft_image_id, draft_by, draft_at } : {}), final_answer: t.status === 'Resolved' || draft ? t.final_answer : null }, events, people });
   });
 }
 
@@ -62,7 +64,16 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       if (!canResolve(me, t)) throw new ApiError(403, 'Only the Administrator can confirm the answer');
       const img = await okImage(b.image_id, t, me0.email); const resolver: string = t.status === 'Answered' && t.draft_by ? t.draft_by : who;   /* the engineer who wrote it; the person who confirms is the reviewer */
       await tx(async (c) => { await c.query(`update tickets set final_answer=$2, final_image_id=$3, resolved_by=$4, final_by=$5, resolved_at=now(), status='Resolved', updated_at=now() where id=$1`, [id, b.text, img, who, resolver]); await ev(c, 'Solution sent to the requester', null, false); await audit(c, me0.email, 'update', 'ticket', id, `Query TS-${t.ticket_no} resolved and answer e-mailed to ${t.requester_email}`); });
-      mail = await mailTicket({ email: t.requester_email, name: t.requester_name }, mailRow(t), { kind: 'resolved', answer: b.text, hasImage: !!img, resolvedBy: resolver, reviewedBy: who }, await loadImage(img));
+      const image = await loadImage(img);
+      mail = await mailTicket({ email: t.requester_email, name: t.requester_name }, mailRow(t), { kind: 'resolved', answer: b.text, hasImage: !!img, resolvedBy: resolver, reviewedBy: who }, image);
+      await mailWatchers(id, mailRow(t), { kind: 'resolved', answer: b.text, hasImage: !!img, resolvedBy: resolver, reviewedBy: who, watcherOf: t.requester_name }, [t.requester_email], image);   /* the ticket is closed: the watchers get the solution once */
+    } else if (b.action === 'watchers') {
+      if (!canWatch(me, t)) throw new ApiError(403, 'The watchers can be changed by the requester while the ticket is open');
+      const bad = validateWatchers(b.watchers); if (bad) throw new ApiError(400, bad);
+      const want = parseWatchers(b.watchers).emails.filter((e) => e !== String(t.requester_email).toLowerCase()); const had = await watchersOf(id); const added = want.filter((e) => !had.includes(e)); const removed = had.filter((e) => !want.includes(e));
+      await tx(async (c) => { for (const e of removed) await c.query('delete from ticket_watchers where ticket_id=$1 and email=$2', [id, e]); for (const e of added) await c.query('insert into ticket_watchers(ticket_id,email,added_by) values($1,$2,$3) on conflict do nothing', [id, e, who]);
+        if (added.length || removed.length) { await ev(c, 'Watchers changed', [added.length ? `Added: ${added.join(', ')}` : '', removed.length ? `Removed: ${removed.join(', ')}` : ''].filter(Boolean).join(' · '), false); await audit(c, me0.email, 'update', 'ticket', id, `Query TS-${t.ticket_no} watchers changed`); } });
+      const res = await Promise.all(added.map((e) => mailTicket({ email: e, name: e.split('@')[0] }, mailRow(t), { kind: 'watching', by: who }))); mail = res.includes('sent') ? 'sent' : res.includes('failed') ? 'failed' : res.includes('off') ? 'off' : 'skipped';
     } else {
       if (!canReopen(me, t)) throw new ApiError(403, 'Only the requester or a reviewer can reopen a resolved ticket');
       const to = await routeRecipients(t.ticket_type, t.project_id, t.requester_id); const single = to.length === 1 ? to[0] : null;
@@ -70,6 +81,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
         await c.query(`update tickets set status=$2, assignee_id=$3, assignee_name=$4, updated_at=now() where id=$1`, [id, to.length ? 'Assigned' : 'New', single?.id ?? null, single?.name ?? null]); await ev(c, 'Reopened', b.note, false); await audit(c, me0.email, 'update', 'ticket', id, `Query TS-${t.ticket_no} reopened`); });
       const adminIds = new Set((await adminsOf()).map((a) => a.id));
       await Promise.all(to.filter((x) => !adminIds.has(x.id) && x.id !== me.id).map((x) => mailTicket(x, mailRow(t), { kind: 'reopened', by: who, note: b.note })));
+      await mailWatchers(id, mailRow(t), { kind: 'reopened', by: who, note: b.note });
       mail = await mailAdmins(mailRow(t), { kind: 'reopened', by: who, note: b.note }, me.id);
     }
     return ok({ mail });

@@ -5,10 +5,10 @@ import { audit, one, q, tx } from '@/lib/db';
 import { adminsOf, mailAdmins, mailTicket } from '@/lib/ticketMail';
 import { routeRecipients } from '@/lib/ticketRouting';
 import { actorOf } from '@/lib/ticketAccess';
-import { isAdmin, isReviewer, validateNew } from '@/lib/tickets';
+import { isAdmin, isReviewer, parseWatchers, validateNew, validateWatchers } from '@/lib/tickets';
 
 export const dynamic = 'force-dynamic';
-const body = z.object({ project_id: z.string().uuid(), ticket_type: z.string(), software: z.string(), title: z.string(), problem: z.string(), priority: z.string(), extension: z.string(), mobile: z.string().nullish(), image_id: z.string().uuid().nullish() });
+const body = z.object({ project_id: z.string().uuid(), ticket_type: z.string(), software: z.string(), title: z.string(), problem: z.string(), priority: z.string(), extension: z.string(), mobile: z.string().nullish(), image_id: z.string().uuid().nullish(), watchers: z.array(z.string()).max(30).nullish() });
 
 /** The queries the person may see: the Administrator sees all; everybody else the ones he sent or that were transferred to him. */
 export async function GET() {
@@ -23,9 +23,10 @@ export async function GET() {
 export async function POST(req: Request) {
   return handle(async () => {
     const me = await requireTab('/troubleshooting'); const b = body.parse(await json(req));
-    const bad = validateNew(b); if (bad) throw new ApiError(400, bad);
+    const bad = validateNew(b) ?? validateWatchers(b.watchers ?? []); if (bad) throw new ApiError(400, bad);
     const p = await one<{ name: string; project_no: string | null }>('select name, project_no from projects where id=$1', [b.project_id]); if (!p) throw new ApiError(404, 'Project not found');
     if (b.image_id && !(await one(`select 1 x from attachments where id=$1 and kind='ticket_image' and created_by=$2`, [b.image_id, me.email]))) throw new ApiError(400, 'The image was not found. Attach it again');
+    const watchers = parseWatchers(b.watchers ?? []).emails.filter((e) => e !== me.email.toLowerCase());
     const who = me.full_name || me.email; const projectName = `${p.project_no ? p.project_no + ' · ' : ''}${p.name}`;
     /* Automatic routing: Troubleshooting -> BIM Managers/Coordinators of the project; New Tool -> R&D BIM Engineers. Nobody found -> stays New for the Administrator. */
     const to = await routeRecipients(b.ticket_type.trim(), b.project_id, me.id); const single = to.length === 1 ? to[0] : null;
@@ -35,6 +36,7 @@ export async function POST(req: Request) {
       await c.query(`insert into ticket_events(ticket_id,by_name,action,note) values($1,$2,'Submitted',null)`, [r.id, who]);
       for (const x of to) await c.query(`insert into ticket_recipients(ticket_id,user_id) values($1,$2) on conflict do nothing`, [r.id, x.id]);
       if (to.length) await c.query(`insert into ticket_events(ticket_id,by_name,action,note) values($1,'System',$2,null)`, [r.id, `Sent automatically to ${to.map((x) => x.name).join(', ')}`]);
+      for (const e of watchers) await c.query(`insert into ticket_watchers(ticket_id,email,added_by) values($1,$2,$3) on conflict do nothing`, [r.id, e, who]);
       await audit(c, me.email, 'create', 'ticket', r.id, `BIM ticket TS-${String(r.ticket_no).padStart(4, '0')}: ${b.title.trim()}`);
       return r as { id: string; ticket_no: number };
     });
@@ -43,6 +45,7 @@ export async function POST(req: Request) {
     await Promise.all(to.filter((x) => !adminIds.has(x.id)).map((x) => mailTicket(x, row, { kind: 'incoming', by: who, others: to.filter((y) => y.id !== x.id).map((y) => y.name) })));
     const admins = await mailAdmins(row, { kind: 'new', by: who, routedTo: to.map((x) => x.name), type: b.ticket_type.trim() }, me.id);   /* the engineers and the Administrators are told; the sender gets a receipt */
     const receipt = await mailTicket({ email: me.email, name: who }, row, { kind: 'received' });
-    return ok({ id: t.id, ticket_no: t.ticket_no, routed: to.map((x) => x.name), mail: { admins, receipt } }, 201);
+    await Promise.all(watchers.map((e) => mailTicket({ email: e, name: e.split('@')[0] }, row, { kind: 'watching', by: who })));
+    return ok({ id: t.id, ticket_no: t.ticket_no, watchers: watchers.length, routed: to.map((x) => x.name), mail: { admins, receipt } }, 201);
   });
 }

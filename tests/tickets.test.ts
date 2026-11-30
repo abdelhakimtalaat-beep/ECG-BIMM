@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mailHint } from '../lib/mailHints.ts';
-import { routeLabel, canAnswer, canAssign, canReopen, canResolve, canReturn, canView, showDraft, ticketMessage, ticketNo, validateNew } from '../lib/tickets.ts';
+import { routeLabel, canAnswer, canAssign, canReopen, canResolve, canReturn, canView, canWatch, parseWatchers, validateWatchers, showDraft, ticketMessage, ticketNo, validateNew } from '../lib/tickets.ts';
 const adm = { id: 'a', role: 'admin' }, eng = { id: 'e', role: 'bim_specialist' }, req = { id: 'r', role: 'viewer' }, other = { id: 'o', role: 'bim_manager' };
 const t = (status: string) => ({ status, requester_id: 'r', assignee_id: 'e' });
 test('who can see', () => { for (const u of [adm, eng, req]) assert.ok(canView(u, t('New'))); assert.ok(!canView(other, t('New'))); assert.ok(!canView(req, { status: 'New', requester_id: 'x', assignee_id: null })); });
@@ -81,4 +81,17 @@ test('mail hints for relay servers', () => {
 test('mail hints split no-connection from no-reply timeouts', () => {
   assert.match(mailHint('SMTP timeout (no connection to outlook.ecgsa.com:587)'), /could not open a connection/);
   assert.match(mailHint('SMTP timeout (connected to x:587, but no reply at EHLO)'), /never answered/);
+});
+
+test('watchers: parsing, permissions and e-mails', () => {
+  assert.deepEqual(parseWatchers('A@x.com; b@y.org,  a@x.com\n<c@z.com>'), { emails: ['a@x.com', 'b@y.org', 'c@z.com'], bad: [] });
+  assert.deepEqual(parseWatchers('nobody, ok@x.com').bad, ['nobody']); assert.match(validateWatchers('x@')!, /valid/); assert.equal(validateWatchers(''), null); assert.equal(validateWatchers(undefined), null);
+  assert.match(validateWatchers(Array.from({ length: 11 }, (_, i) => `u${i}@x.com`))!, /up to 10/);
+  const req = { id: 'r', role: 'user' }, other = { id: 'o', role: 'user' }, rev = { id: 'v', role: 'user', reviewer: true };
+  const t = { status: 'Assigned', requester_id: 'r', assignee_id: 'e' };
+  assert.ok(canWatch(req, t) && canWatch(rev, t) && !canWatch(other, t) && !canWatch(req, { ...t, status: 'Resolved' }));
+  const tk = { ticket_no: 7, title: 'Crash', project_name: 'P', software: 'Revit', priority: 'Low', problem: 'p' };
+  const w = ticketMessage(tk, { kind: 'watching', by: 'Sara' }, 'omar', null); assert.match(w.subject, /following/); assert.match(w.text, /Sara added you as a watcher/);
+  const c = ticketMessage(tk, { kind: 'resolved', answer: 'Do this', hasImage: false, resolvedBy: 'Ali', reviewedBy: 'Boss', watcherOf: 'Sara' }, 'omar', 'https://x/t');
+  assert.match(c.subject, /Ticket closed/); assert.match(c.text, /ticket of Sara/); assert.ok(c.text.includes('Do this') && !c.text.includes('Reopen') && !c.text.includes('https://x/t'));
 });

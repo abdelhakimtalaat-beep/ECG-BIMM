@@ -26,3 +26,11 @@ export const mailReviewers = async (t: Row, m: TicketMail, exceptId?: string): P
   return res.includes('sent') ? 'sent' : res.includes('failed') ? 'failed' : res.includes('off') ? 'off' : 'skipped';
 };
 export const loadImage = async (id: string | null) => { if (!id) return null; const a = await one<{ filename: string; mime: string; data: Buffer }>('select filename,mime,data from attachments where id=$1', [id]); return a ? { filename: a.filename || 'image', mime: a.mime, data: a.data } : null; };
+/** The e-mail addresses that follow the ticket (never fails: before the watchers table exists the list is empty). */
+export const watchersOf = (ticketId: string): Promise<string[]> => q<{ email: string }>('select email from ticket_watchers where ticket_id=$1 order by created_at, email', [ticketId]).then((r) => r.map((x) => x.email)).catch(() => []);
+/** The same e-mail to every watcher except the given addresses (the requester already gets his own e-mail). */
+export const mailWatchers = async (ticketId: string, t: Row, m: TicketMail, except: string[] = [], image?: { filename: string; mime: string; data: Buffer } | null): Promise<MailResult> => {
+  const skip = new Set(except.map((x) => x.toLowerCase())); const list = (await watchersOf(ticketId)).filter((e) => !skip.has(e));
+  const res = await Promise.all(list.map((e) => mailTicket({ email: e, name: e.split('@')[0] }, t, m, image)));
+  return res.includes('sent') ? 'sent' : res.includes('failed') ? 'failed' : res.includes('off') ? 'off' : 'skipped';
+};
