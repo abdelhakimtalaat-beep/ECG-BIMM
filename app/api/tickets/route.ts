@@ -3,6 +3,7 @@ import { handle, json, ok } from '@/lib/api';
 import { ApiError, requireTab } from '@/lib/auth';
 import { audit, one, q, tx } from '@/lib/db';
 import { adminsOf, mailAdmins, mailTicket } from '@/lib/ticketMail';
+import { bimProjectId } from '@/lib/ticketTasks';
 import { routeRecipients } from '@/lib/ticketRouting';
 import { actorOf } from '@/lib/ticketAccess';
 import { isAdmin, isReviewer, parseWatchers, validateNew, validateWatchers } from '@/lib/tickets';
@@ -24,11 +25,12 @@ export async function POST(req: Request) {
   return handle(async () => {
     const me = await requireTab('/troubleshooting'); const b = body.parse(await json(req));
     const bad = validateNew(b) ?? validateWatchers(b.watchers ?? []); if (bad) throw new ApiError(400, bad);
+    if (b.ticket_type.trim() === 'New Tool') { const bim = await bimProjectId(); if (bim) b.project_id = bim; }   /* a New Tool ticket always belongs to project BIM */
     const p = await one<{ name: string; project_no: string | null }>('select name, project_no from projects where id=$1', [b.project_id]); if (!p) throw new ApiError(404, 'Project not found');
     if (b.image_id && !(await one(`select 1 x from attachments where id=$1 and kind='ticket_image' and created_by=$2`, [b.image_id, me.email]))) throw new ApiError(400, 'The image was not found. Attach it again');
     const watchers = parseWatchers(b.watchers ?? []).emails.filter((e) => e !== me.email.toLowerCase());
     const who = me.full_name || me.email; const projectName = `${p.project_no ? p.project_no + ' · ' : ''}${p.name}`;
-    /* Automatic routing: Troubleshooting -> BIM Managers/Coordinators of the project; New Tool -> R&D BIM Engineers. Nobody found -> stays New for the Administrator. */
+    /* Automatic routing: Troubleshooting -> BIM Managers/Coordinators of the project; New Tool -> BIM Managers only (project BIM). Nobody found -> stays New for the Administrator. */
     const to = await routeRecipients(b.ticket_type.trim(), b.project_id, me.id); const single = to.length === 1 ? to[0] : null;
     const t = await tx(async (c) => {
       const r = (await c.query(`insert into tickets(project_id,project_name,ticket_type,software,title,problem,priority,extension,mobile,image_id,requester_id,requester_name,requester_email,status,assignee_id,assignee_name,assigned_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) returning id,ticket_no`,

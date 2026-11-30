@@ -1,5 +1,5 @@
 // BIM Ticket (troubleshooting / new tool) workflow rules and e-mail texts (pure; unit tested). No imports on purpose.
-//   New ticket -> routed automatically: Troubleshooting -> the BIM Managers and BIM Coordinators of the selected project; New Tool -> the R&D BIM Engineers.   (Assigned)
+//   New ticket -> routed automatically: Troubleshooting -> the BIM Managers and BIM Coordinators of the selected project; New Tool -> the BIM Managers only (project BIM).   (Assigned)
 //   The engineer solves it (final solution = text + image) or hands it to a colleague from the org chart -> Answered = waiting for review
 //   -> (a reviewer edits and confirms) Resolved + e-mail to the requester.   A reviewer may return a solution to the engineer.
 //   When nobody can be found automatically the ticket stays New and the Administrator transfers it.
@@ -15,8 +15,8 @@ export const priorityRank = (p: string) => PRIORITIES.indexOf(p as any);
 /** recipient = the person was one of the engineers the ticket was routed to (while nobody has taken it, any of them may solve it). */
 export interface TicketLite { status: string; requester_id: string | null; assignee_id: string | null; recipient?: boolean }
 export const RD_LABEL = 'R&D BIM Engineer';
-/** Who a new ticket goes to: Troubleshooting -> BIM Managers/Coordinators of the project; New Tool -> R&D BIM Engineers. */
-export const routeLabel = (type: string) => (type === 'New Tool' ? `${RD_LABEL}s` : 'BIM Managers and BIM Coordinators of the project');
+/** Who a new ticket goes to: Troubleshooting -> BIM Managers/Coordinators of the project; New Tool -> the BIM Managers only (project BIM), who solve it or forward it to an engineer. */
+export const routeLabel = (type: string) => (type === 'New Tool' ? 'BIM Managers' : 'BIM Managers and BIM Coordinators of the project');
 export interface Actor { id: string; role: string; reviewer?: boolean }
 export const isAdmin = (u: Actor) => u.role === 'admin';
 /** Reviewers are chosen by the Administrator: they review, edit and confirm the answers (the Administrator always can). */
@@ -78,7 +78,7 @@ export function ticketMessage(t: T, m: TicketMail, name: string, link: string | 
     case 'received': return { subject: `[${no}] We received your ticket: ${t.title}`, text: [...head(name), 'We received your BIM ticket. It was sent to the right engineer; the solution is reviewed and then sent to you by e-mail.', '', ...brief(t), ...open, ...sig].join('\n') };
     case 'watching': return { subject: `[${no}] You are following a BIM ticket: ${t.title}`, text: [...head(name), `${m.by} added you as a watcher of this BIM ticket. You will get an e-mail when the solution is sent and if the ticket is reopened, until it is closed.`, '', ...brief(t), ...sig].join('\n') };
     case 'new': return { subject: `[${no}] New BIM ticket (${t.priority}): ${t.title}`, text: [...head(name), m.routedTo?.length ? `${m.by} sent a new ticket. It was sent automatically to: ${m.routedTo.join(', ')}.` : `${m.by} sent a new ticket, but no engineer could be found automatically (${routeLabel(m.type ?? t.ticket_type ?? '')}). Please transfer it to an engineer.`, '', ...brief(t), ...problem, ...open].join('\n') };
-    case 'incoming': return { subject: `[${no}] New BIM ticket for you (${t.priority}): ${t.title}`, text: [...head(name), `${m.by} sent a ${(t.ticket_type ?? 'Troubleshooting').toLowerCase()} ticket and you are one of the engineers it was sent to${m.others.length ? ` (with ${m.others.join(', ')})` : ''}. Whoever opens it first can write the final solution, or hand it over to a colleague from the org chart. The solution is reviewed before it is sent to the requester.`, '', ...brief(t), ...problem, ...open].join('\n') };
+    case 'incoming': return { subject: `[${no}] New BIM ticket for you (${t.priority}): ${t.title}`, text: [...head(name), `${m.by} sent a ${(t.ticket_type ?? 'Troubleshooting').toLowerCase()} ticket and you are one of the people it was sent to${m.others.length ? ` (with ${m.others.join(', ')})` : ''}. Whoever opens it first can choose "I will solve it" and write the final solution, or hand it over to an engineer from the org chart. The solution is reviewed before it is sent to the requester.`, '', ...brief(t), ...problem, ...open].join('\n') };
     case 'assigned': return { subject: `[${no}] Ticket transferred to you (${t.priority}): ${t.title}`, text: [...head(name), `${m.by} transferred this ticket to you. Please write the final solution in the portal; it is reviewed before it is sent to the requester.`, '', ...brief(t), ...problem, ...open].join('\n') };
     case 'review': return { subject: `[${no}] Solution waiting for your review: ${t.title}`, text: [...head(name), `${m.by} wrote the final solution of this ticket. Please review it, edit it if needed and confirm to send it to the requester.`, '', ...brief(t), ...open].join('\n') };
     case 'returned': return { subject: `[${no}] Your answer was returned for changes: ${t.title}`, text: [...head(name), `${m.by} returned your answer with this note:`, m.note, '', ...brief(t), ...open].join('\n') };

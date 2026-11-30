@@ -45,13 +45,13 @@ test('routing: recipients may solve a ticket until one takes it', () => {
   assert.ok(!canAnswer(r, { ...open, recipient: false }) && !canView(r2, { ...open, recipient: false }));
   assert.ok(!canAnswer(r, { ...open, assignee_id: 'x' }) && canView(r, { ...open, assignee_id: 'x' }));   /* somebody else took it: the others only watch */
   assert.ok(canAnswer(r, { ...open, assignee_id: 'm' }) && !canAnswer(r, { ...open, status: 'Answered' }));
-  assert.equal(routeLabel('New Tool'), 'R&D BIM Engineers'); assert.match(routeLabel('Troubleshooting'), /BIM Managers and BIM Coordinators/);
+  assert.equal(routeLabel('New Tool'), 'BIM Managers'); assert.match(routeLabel('Troubleshooting'), /BIM Managers and BIM Coordinators/);
 });
 test('routing e-mails', () => {
   const tk = { ticket_no: 5, title: 'Add-in', project_name: '3613 Spine', software: 'Revit', priority: 'Low', problem: 'Need a tool', ticket_type: 'New Tool' };
   assert.match(ticketMessage(tk, { kind: 'incoming', by: 'Sara', others: ['Omar'] }, 'Ali', null).text, /Omar/);
   assert.match(ticketMessage(tk, { kind: 'new', by: 'Sara', routedTo: ['Ali', 'Omar'] }, 'Admin', null).text, /automatically to: Ali, Omar/);
-  assert.match(ticketMessage(tk, { kind: 'new', by: 'Sara', routedTo: [], type: 'New Tool' }, 'Admin', null).text, /R&D BIM Engineers/);
+  assert.match(ticketMessage(tk, { kind: 'new', by: 'Sara', routedTo: [], type: 'New Tool' }, 'Admin', null).text, /BIM Managers/);
 });
 test('resolved e-mail names the resolver and the reviewer', () => {
   const tk = { ticket_no: 3, title: 'x', project_name: 'P', software: 'Revit', priority: 'Low', problem: 'p' };

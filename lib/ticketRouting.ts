@@ -4,10 +4,10 @@ import { q } from './db';
 export interface Person { id: string; email: string; name: string }
 const uniq = (rows: Person[]) => [...new Map(rows.map((r) => [r.id, r])).values()];
 
-/** Troubleshooting -> the BIM Managers and BIM Coordinators assigned to the project. New Tool -> the R&D BIM Engineers. The sender is never his own recipient. */
+/** Troubleshooting -> the BIM Managers and BIM Coordinators assigned to the project. New Tool -> the BIM Managers only (they forward it to an engineer). The sender is never his own recipient. */
 export async function routeRecipients(type: string, projectId: string, exceptId?: string | null): Promise<Person[]> {
   const rows = type === 'New Tool'
-    ? await q<Person>(`select u.id, u.email, coalesce(e.name, u.full_name, u.email) as name from users u left join employees e on lower(e.email)=lower(u.email) where u.active and (u.role='rd_engineer' or (e.active and e.job_category='rd_engineer'))`)
+    ? await q<Person>(`select u.id, u.email, coalesce(e.name, u.full_name, u.email) as name from users u left join employees e on lower(e.email)=lower(u.email) where u.active and (u.role='bim_manager' or (e.active and e.job_category='bim_manager'))`)
     : await q<Person>(`select u.id, u.email, coalesce(e.name, u.full_name, u.email) as name from project_assignments pa join employees e on e.id=pa.employee_id and e.active join users u on lower(u.email)=lower(e.email) and u.active where pa.project_id=$1 and pa.role in ('manager','coordinator')`, [projectId]);
   return uniq(rows).filter((r) => r.id !== exceptId).sort((a, b) => a.name.localeCompare(b.name));
 }
