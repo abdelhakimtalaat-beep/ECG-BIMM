@@ -10,7 +10,7 @@ test('workflow permissions', () => {
   assert.ok(canAnswer(eng, t('Assigned')) && !canAnswer(eng, t('Answered')) && !canAnswer(eng, t('New')) && !canAnswer(req, t('Assigned')) && !canAnswer(other, t('Assigned')) && canAnswer(adm, t('New')));
   assert.ok(canReturn(adm, t('Answered')) && !canReturn(adm, t('Assigned')) && !canReturn(eng, t('Answered')) && !canReturn(adm, { ...t('Answered'), assignee_id: null }));
   assert.ok(canResolve(adm, t('Answered')) && canResolve(adm, t('New')) && !canResolve(adm, t('Resolved')) && !canResolve(eng, t('Answered')));
-  assert.ok(canReopen(req, t('Resolved')) && canReopen(adm, t('Resolved')) && !canReopen(eng, t('Resolved')) && !canReopen(req, t('Answered')));
+  assert.ok(canReopen(req, t('Resolved')) && canReopen(adm, t('Resolved')) && canReopen(eng, t('Resolved')) && !canReopen(req, t('Answered')));
   assert.ok(showDraft(adm, t('Answered')) && showDraft(eng, t('Answered')) && !showDraft(req, t('Answered')));
 });
 const ok = { project_id: 'p', ticket_type: 'Troubleshooting', software: 'Revit', title: 'Crash', problem: 'Revit crashes when I sync', priority: 'High', extension: '1234' };
@@ -94,4 +94,10 @@ test('watchers: parsing, permissions and e-mails', () => {
   const w = ticketMessage(tk, { kind: 'watching', by: 'Sara' }, 'omar', null); assert.match(w.subject, /following/); assert.match(w.text, /Sara added you as a watcher/);
   const c = ticketMessage(tk, { kind: 'resolved', answer: 'Do this', hasImage: false, resolvedBy: 'Ali', reviewedBy: 'Boss', watcherOf: 'Sara' }, 'omar', 'https://x/t');
   assert.match(c.subject, /Ticket closed/); assert.match(c.text, /ticket of Sara/); assert.ok(c.text.includes('Do this') && !c.text.includes('Reopen') && !c.text.includes('https://x/t'));
+});
+
+test('reopen: requester, receiver, reviewer and admin', () => {
+  const t = { status: 'Resolved', requester_id: 'r', assignee_id: 'e' }, rev = { id: 'v', role: 'user', reviewer: true };
+  assert.ok(canReopen({ id: 'r', role: 'user' }, t) && canReopen({ id: 'e', role: 'user' }, t) && canReopen({ id: 'x', role: 'user' }, { ...t, recipient: true }) && canReopen(rev, t) && canReopen({ id: 'a', role: 'admin' }, t));
+  assert.ok(!canReopen({ id: 'z', role: 'user' }, t) && !canReopen({ id: 'r', role: 'user' }, { ...t, status: 'Assigned' }));
 });

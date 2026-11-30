@@ -83,7 +83,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
         if (added.length || removed.length) { await ev(c, 'Watchers changed', [added.length ? `Added: ${added.join(', ')}` : '', removed.length ? `Removed: ${removed.join(', ')}` : ''].filter(Boolean).join(' · '), false); await audit(c, me0.email, 'update', 'ticket', id, `Query TS-${t.ticket_no} watchers changed`); } });
       const res = await Promise.all(added.map((e) => mailTicket({ email: e, name: e.split('@')[0] }, mailRow(t), { kind: 'watching', by: who }))); mail = res.includes('sent') ? 'sent' : res.includes('failed') ? 'failed' : res.includes('off') ? 'off' : 'skipped';
     } else {
-      if (!canReopen(me, t)) throw new ApiError(403, 'Only the requester or a reviewer can reopen a resolved ticket');
+      if (!canReopen(me, t)) throw new ApiError(403, 'Only the requester, the receiver, a reviewer or the Administrator can reopen a resolved ticket');
       const to = await routeRecipients(t.ticket_type, t.project_id, t.requester_id); const single = to.length === 1 ? to[0] : null;
       await tx(async (c) => { await c.query(`delete from ticket_recipients where ticket_id=$1`, [id]); for (const x of to) await c.query(`insert into ticket_recipients(ticket_id,user_id) values($1,$2) on conflict do nothing`, [id, x.id]);
         await c.query(`update tickets set status=$2, assignee_id=$3, assignee_name=$4, updated_at=now() where id=$1`, [id, to.length ? 'Assigned' : 'New', single?.id ?? null, single?.name ?? null]); await ev(c, 'Reopened', b.note, false); await audit(c, me0.email, 'update', 'ticket', id, `Query TS-${t.ticket_no} reopened`); });

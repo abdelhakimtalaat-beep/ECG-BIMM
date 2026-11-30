@@ -30,7 +30,8 @@ export const canAssign = (u: Actor, t: TicketLite) => canAnswer(u, t);
 export const canReturn = (u: Actor, t: TicketLite) => isReviewer(u) && t.status === 'Answered' && !!t.assignee_id;
 /** The Administrator may confirm any open ticket; a reviewer confirms answers that are waiting for review. */
 export const canResolve = (u: Actor, t: TicketLite) => (isAdmin(u) && t.status !== 'Resolved') || (isReviewer(u) && t.status === 'Answered');
-export const canReopen = (u: Actor, t: TicketLite) => t.status === 'Resolved' && (isReviewer(u) || (!!t.requester_id && t.requester_id === u.id));
+/** A resolved ticket may be reopened by the requester, the engineer who received or solved it, a reviewer or the Administrator. */
+export const canReopen = (u: Actor, t: TicketLite) => t.status === 'Resolved' && (isReviewer(u) || (!!t.requester_id && t.requester_id === u.id) || (!!t.assignee_id && t.assignee_id === u.id) || t.recipient === true);
 /** The requester must never see an unconfirmed answer or the internal steps. */
 export const showDraft = (u: Actor, t: TicketLite) => isReviewer(u) || (!!t.assignee_id && t.assignee_id === u.id) || t.recipient === true;
 
