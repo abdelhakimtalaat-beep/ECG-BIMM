@@ -84,9 +84,9 @@ test('mail hints split no-connection from no-reply timeouts', () => {
 });
 
 test('watchers: parsing, permissions and e-mails', () => {
-  assert.deepEqual(parseWatchers('A@x.com; b@y.org,  a@x.com\n<c@z.com>'), { emails: ['a@x.com', 'b@y.org', 'c@z.com'], bad: [] });
-  assert.deepEqual(parseWatchers('nobody, ok@x.com').bad, ['nobody']); assert.match(validateWatchers('x@')!, /valid/); assert.equal(validateWatchers(''), null); assert.equal(validateWatchers(undefined), null);
-  assert.match(validateWatchers(Array.from({ length: 11 }, (_, i) => `u${i}@x.com`))!, /up to 10/);
+  assert.deepEqual(parseWatchers('A@ecgsa.com; b@ecgsa.com,  a@ecgsa.com\n<c@ecgsa.com>'), { emails: ['a@ecgsa.com', 'b@ecgsa.com', 'c@ecgsa.com'], bad: [] });
+  assert.deepEqual(parseWatchers('nobody, ok@ecgsa.com').bad, ['nobody']); assert.match(validateWatchers('x@')!, /valid/); assert.equal(validateWatchers(''), null); assert.match(validateWatchers('a@gmail.com')!, /Only ECG/); assert.match(validateWatchers('a@ecgsa.com.evil.com')!, /Only ECG/); assert.equal(validateWatchers('Sara@ECGSA.com'), null); assert.equal(validateWatchers(undefined), null);
+  assert.match(validateWatchers(Array.from({ length: 11 }, (_, i) => `u${i}@ecgsa.com`))!, /up to 10/);
   const req = { id: 'r', role: 'user' }, other = { id: 'o', role: 'user' }, rev = { id: 'v', role: 'user', reviewer: true };
   const t = { status: 'Assigned', requester_id: 'r', assignee_id: 'e' };
   assert.ok(canWatch(req, t) && canWatch(rev, t) && !canWatch(other, t) && !canWatch(req, { ...t, status: 'Resolved' }));

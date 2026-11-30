@@ -36,6 +36,9 @@ export const showDraft = (u: Actor, t: TicketLite) => isReviewer(u) || (!!t.assi
 
 /** Watchers follow a ticket by e-mail until it is closed. The requester (and the reviewers) manage the list while the ticket is open. */
 export const MAX_WATCHERS = 10;
+/** Only ECG e-mail addresses may watch a ticket (internal ticket details are never sent outside the company). */
+export const WATCHER_DOMAIN = 'ecgsa.com';
+export const isEcgEmail = (e: string) => e.toLowerCase().endsWith('@' + WATCHER_DOMAIN);
 export const canWatch = (u: Actor, t: TicketLite) => t.status !== 'Resolved' && (isReviewer(u) || (!!t.requester_id && t.requester_id === u.id));
 /** Splits what was typed (commas, semicolons, spaces or new lines) into valid, lower-case, unique e-mail addresses. `bad` holds what is not an e-mail address. */
 export function parseWatchers(input: unknown): { emails: string[]; bad: string[] } {
@@ -46,7 +49,7 @@ export function parseWatchers(input: unknown): { emails: string[]; bad: string[]
 }
 /** The first problem with a list of watchers, or null. */
 export function validateWatchers(input: unknown): string | null {
-  const { emails, bad } = parseWatchers(input); if (bad.length) return `Not a valid e-mail address: ${bad[0]}`; if (emails.length > MAX_WATCHERS) return `You can add up to ${MAX_WATCHERS} watchers`; return null;
+  const { emails, bad } = parseWatchers(input); if (bad.length) return `Not a valid e-mail address: ${bad[0]}`; const out = emails.find((e) => !isEcgEmail(e)); if (out) return `Only ECG e-mail addresses (@${WATCHER_DOMAIN}) can be added: ${out}`; if (emails.length > MAX_WATCHERS) return `You can add up to ${MAX_WATCHERS} watchers`; return null;
 }
 
 export interface NewTicket { project_id: string; ticket_type: string; software: string; title: string; problem: string; priority: string; extension: string; mobile?: string | null }
