@@ -8,16 +8,15 @@ import { api, fmtDateTime } from '@/lib/client';
 import { LEVEL_COLOR, periodLabel, rateLevel, weeklyRate, type Group, type StatRow } from '@/lib/mailStats';
 import { useApp } from '@/components/store';
 
-interface Data { configured: boolean; mailbox: string | null; group: Group; periods: string[]; lastSync: string | null; ignore: string[]; rows: StatRow[]; totals: number[]; total: number }
+interface Data { configured: boolean; mailbox: string | null; group: Group; periods: string[]; lastSync: string | null; rows: StatRow[]; totals: number[]; total: number }
 const CAT: Record<string, string> = { department_manager: 'Department Manager', bim_manager: 'BIM Manager', bim_coordinator: 'BIM Coordinator', bim_specialist: 'BIM Specialist', rd_engineer: 'R&D BIM Engineer', other: 'Other' };
 
 export default function MailStatsPage() {
   const { me } = useApp(); const toast = useToast();
   const [group, setGroup] = useState<Group>('week'); const [count, setCount] = useState(12); const [cat, setCat] = useState('');
-  const [d, setD] = useState<Data | null>(null); const [busy, setBusy] = useState(false); const auto = useRef(false); const file = useRef<HTMLInputElement>(null); const [ign, setIgn] = useState('');
+  const [d, setD] = useState<Data | null>(null); const [busy, setBusy] = useState(false); const auto = useRef(false); const file = useRef<HTMLInputElement>(null);
   const load = useCallback(async () => { try { setD(await api<Data>(`/api/mail-stats?group=${group}&count=${count}${cat ? `&category=${cat}` : ''}`)); } catch (e: any) { toast(e.message, 'err'); } }, [group, count, cat, toast]);
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { if (d) setIgn((v) => (v === '' ? d.ignore.join('\n') : v)); }, [d]);
   const sync = useCallback(async (quiet = false) => {
     setBusy(true);
     try { let r: any; let n = 0; do { r = await api('/api/mail-stats', { method: 'POST', body: {} }); n += r.stored; } while (!r.done); await load(); if (!quiet) toast(`Updated: ${n} new e-mail${n === 1 ? '' : 's'} from the engineers`); }
@@ -27,10 +26,9 @@ export default function MailStatsPage() {
   useEffect(() => { if (d?.configured && !auto.current && (!d.lastSync || Date.now() - new Date(d.lastSync).getTime() > 3600_000)) { auto.current = true; sync(true); } }, [d, sync]);
   const upload = async (f: File) => {
     setBusy(true);
-    try { const r: any = await api('/api/mail-stats/upload', { method: 'POST', raw: f, headers: { 'Content-Type': 'application/octet-stream', 'x-filename': encodeURIComponent(f.name) } }); await load(); if (r.noSubject) toast('The file has no Subject column, so the ignore list was not applied. Add the Subject column in Excel and upload again.', 'err'); toast(`${r.ignoredBySubject ? `${r.ignoredBySubject} ignored by subject${r.removed ? `, ${r.removed} taken out of the earlier count` : ''}. ` : ''}${r.added} new e-mail${r.added === 1 ? '' : 's'} from the engineers added (${r.read} rows read${r.from ? `, ${r.from} to ${r.to}` : ''}; ${r.ignored} from other senders ignored${r.matched - r.added > 0 ? `; ${r.matched - r.added} already counted` : ''})`); }
+    try { const r: any = await api('/api/mail-stats/upload', { method: 'POST', raw: f, headers: { 'Content-Type': 'application/octet-stream', 'x-filename': encodeURIComponent(f.name) } }); await load(); toast(`${r.added} new e-mail${r.added === 1 ? '' : 's'} from the engineers added (${r.read} rows read${r.from ? `, ${r.from} to ${r.to}` : ''}; ${r.ignored} from other senders ignored${r.matched - r.added > 0 ? `; ${r.matched - r.added} already counted` : ''})`); }
     catch (e: any) { toast(e.message, 'err'); } finally { setBusy(false); }
   };
-  const saveIgnore = async () => { try { const r: any = await api('/api/mail-stats/ignore', { method: 'PUT', body: { phrases: ign.split(/\r?\n/) } }); setIgn(r.phrases.join('\n')); toast('Ignore list saved. It applies to the next upload or update.'); } catch (e: any) { toast(e.message, 'err'); } };
   const switchGroup = (g: Group) => { setGroup(g); setCount(g === 'month' ? 6 : 12); };
   if (me.role !== 'admin') return <Empty title="Not available" hint="Only the Administrator can open this page." />;
   return (<div className="space-y-4">
@@ -38,7 +36,7 @@ export default function MailStatsPage() {
       actions={<><input ref={file} type="file" accept=".xlsx,.csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) upload(f); }} /><button className="btn-secondary" disabled={busy} onClick={() => file.current?.click()}><Upload size={16} />Upload file</button>{d?.configured && <button className="btn-secondary" disabled={busy} onClick={() => sync()}><RefreshCw size={16} className={busy ? 'animate-spin' : ''} />{busy ? 'Updating…' : 'Update now'}</button>}</>} />
     {!d ? <Spinner label="Loading" /> : <>
       {!d.configured && <details className="card p-3 text-sm"><summary className="cursor-pointer font-medium">How to get the numbers in: upload an Outlook export, or connect Microsoft 365 (IT)</summary>
-        <div className="mt-2 space-y-2 text-slate-700"><p><b>Upload file (no IT needed).</b> In desktop Excel: Data → Get Data → From Online Services → From Microsoft Exchange Online → your mailbox → Mail → Transform Data. Expand the <b>Sender</b> column (double-arrow icon) and keep only <b>Address</b>; keep <b>DateTimeReceived</b>; remove the other columns; Close &amp; Load; save as .xlsx. Then press <b>Upload file</b>. Each later time: Data → Refresh All, save, upload. The same mail is never counted twice. Only the sender address and the date are read, and only mails from the org chart are kept. Keep the <b>Subject</b> column too if you want to ignore ACC access mails by subject.</p>
+        <div className="mt-2 space-y-2 text-slate-700"><p><b>Upload file (no IT needed).</b> In desktop Excel: Data → Get Data → From Online Services → From Microsoft Exchange Online → your mailbox → Mail → Transform Data. Expand the <b>Sender</b> column (double-arrow icon) and keep only <b>Address</b>; keep <b>DateTimeReceived</b>; remove the other columns; Close &amp; Load; save as .xlsx. Then press <b>Upload file</b>. Each later time: Data → Refresh All, save, upload. The same mail is never counted twice. Only the sender address and the date are read, and only mails from the org chart are kept.</p>
           <p><b>Automatic (needs IT once).</b> Register an app in Microsoft Entra with the Graph application permission Mail.Read (admin consent), limit it to your mailbox, then add <code>MS_TENANT_ID</code>, <code>MS_CLIENT_ID</code>, <code>MS_CLIENT_SECRET</code> and <code>MS_MAILBOX</code> in Vercel and redeploy.</p></div></details>}
       <div className="card flex flex-wrap items-end gap-3 p-3">
         <div><p className="label">View</p><div className="flex gap-1">{(['week', 'month'] as Group[]).map((g) => <button key={g} aria-pressed={group === g} onClick={() => switchGroup(g)} className={`rounded-full border px-3 py-1 text-sm ${group === g ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}>{g === 'week' ? 'Weekly' : 'Monthly'}</button>)}</div></div>
@@ -57,10 +55,6 @@ export default function MailStatsPage() {
         <tbody>{d.rows.map((r) => <tr key={r.id} className="border-b border-slate-100"><td className="px-3 py-2 font-medium">{r.name}</td><td className="whitespace-nowrap px-3 py-2 text-slate-600">{CAT[r.category] ?? r.category}</td>{r.counts.map((n, i) => <td key={i} className={`px-3 py-2 text-right ${n ? '' : 'text-slate-300'}`}>{n || '·'}</td>)}<td className="px-3 py-2 text-right font-semibold">{r.total}</td></tr>)}
           {!d.rows.length && <tr><td className="px-3 py-6 text-center text-slate-500" colSpan={d.periods.length + 3}>No people in the org chart match.</td></tr>}</tbody>
         <tfoot><tr className="border-t border-slate-200 bg-slate-50 font-semibold"><td className="px-3 py-2" colSpan={2}>All</td>{d.totals.map((n, i) => <td key={i} className="px-3 py-2 text-right">{n}</td>)}<td className="px-3 py-2 text-right">{d.total}</td></tr></tfoot></table></div>
-      <details className="card p-3 text-sm"><summary className="cursor-pointer font-medium">Ignore e-mails by subject (for example ACC access and permission mails)</summary>
-        <div className="mt-2 space-y-2"><p className="text-slate-600">One phrase per line. An e-mail whose subject contains the phrase is not counted (case does not matter; “RE:” and “FW:” are ignored). Put <b>^</b> at the start to match only the beginning of the subject, or <b>$</b> at the end to match only the end, for example <code>-ACC$</code> matches “3444-ACC” but not “ACC model problem”. The subject is read only to decide, and is never stored. It works for files that include the <b>Subject</b> column (and for the Microsoft connection). To take already counted mails out again, upload the file again.</p>
-          <textarea className="input h-28 w-full max-w-xl font-mono text-xs" value={ign} onChange={(e) => setIgn(e.target.value)} aria-label="Ignore phrases" />
-          <div><button className="btn-secondary btn-sm" onClick={saveIgnore}>Save ignore list</button></div></div></details>
       <p className="text-xs text-slate-500">Counts use the e-mail address in the org chart. History starts about 6 months back from the first update. Times are in Cairo time; a week starts on Monday.</p></>}
   </div>);
 }
