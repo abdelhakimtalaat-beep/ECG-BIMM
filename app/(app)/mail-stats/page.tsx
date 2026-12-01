@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw, Upload } from 'lucide-react';
-import { ChartBox, VBar } from '@/components/charts';
+import { ChartBox, HBar, VBar } from '@/components/charts';
 import { Empty, PageHeader, Spinner, useToast } from '@/components/ui';
 import { api, fmtDateTime } from '@/lib/client';
 import { periodLabel, type Group, type StatRow } from '@/lib/mailStats';
@@ -43,6 +43,7 @@ export default function MailStatsPage() {
         <div><p className="label">People</p><select className="input w-52" value={cat} onChange={(e) => setCat(e.target.value)} aria-label="Filter by job category"><option value="">All org chart</option>{Object.entries(CAT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
         <p className="ml-auto text-sm text-slate-600"><b>{d.total}</b> e-mail{d.total === 1 ? '' : 's'} in this period</p></div>
       <ChartBox title={group === 'week' ? 'E-mails per week' : 'E-mails per month'} subtitle="All selected people together" height={240}><VBar data={d.periods.map((p, i) => ({ name: periodLabel(p, group), 'E-mails': d.totals[i] }))} series={['E-mails']} colors={['#1F6FC9']} /></ChartBox>
+      {(() => { const per = d.rows.filter((r) => r.total > 0).map((r) => ({ key: r.id, name: r.name, value: r.total })); return <ChartBox title="E-mails per engineer" subtitle={`E-mails received from each person in this period (${group === 'week' ? `last ${count} weeks` : `last ${count} months`})`} height={per.length ? Math.min(640, 60 + 30 * per.length) : 120}>{per.length ? <HBar data={per} /> : <p className="p-4 text-sm text-slate-500">No e-mails from the org chart in this period.</p>}</ChartBox>; })()}
       <div className="card overflow-x-auto p-0"><table className="w-full text-sm"><thead><tr className="border-b border-slate-200 bg-slate-50 text-left text-xs uppercase text-slate-500"><th className="px-3 py-2">Person</th><th className="px-3 py-2">Job category</th>{d.periods.map((p) => <th key={p} className="whitespace-nowrap px-3 py-2 text-right">{group === 'week' ? `Week of ${periodLabel(p, group)}` : periodLabel(p, group)}</th>)}<th className="px-3 py-2 text-right">Total</th></tr></thead>
         <tbody>{d.rows.map((r) => <tr key={r.id} className="border-b border-slate-100"><td className="px-3 py-2 font-medium">{r.name}</td><td className="whitespace-nowrap px-3 py-2 text-slate-600">{CAT[r.category] ?? r.category}</td>{r.counts.map((n, i) => <td key={i} className={`px-3 py-2 text-right ${n ? '' : 'text-slate-300'}`}>{n || '·'}</td>)}<td className="px-3 py-2 text-right font-semibold">{r.total}</td></tr>)}
           {!d.rows.length && <tr><td className="px-3 py-6 text-center text-slate-500" colSpan={d.periods.length + 3}>No people in the org chart match.</td></tr>}</tbody>

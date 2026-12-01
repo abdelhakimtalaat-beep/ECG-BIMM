@@ -37,7 +37,10 @@ const NAV: (NavLeaf | NavGroup)[] = [
     { href: '/courses', label: 'Internal Courses', short: 'Internal Courses', icon: PlayCircle },
   ] },
   { href: '/contacts', label: 'Other Departments Contacts', short: 'Contacts', icon: Contact },
-  { href: '/email-templates', label: 'Emails Template', short: 'Emails Template', icon: Mail },
+  { id: 'emails', short: 'Emails', label: 'Emails', icon: Mail, children: [
+    { href: '/mail-stats', label: 'E-mail Statistics', short: 'E-mail Stats', icon: Inbox },
+    { href: '/email-templates', label: 'Emails Template', short: 'Emails Template', icon: Mail },
+  ] },
   { href: '/wishes', label: 'Wish List', short: 'Wish List', icon: Lightbulb },
   { href: '/troubleshooting', label: 'BIM Ticket', short: 'BIM Ticket', icon: LifeBuoy },
 ];
@@ -49,11 +52,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [q, setQ] = useState(''); const [cur, setCur] = useState(''); const [nxt, setNxt] = useState('');
   const myPhoto = me.employee_id ? appData?.employees.find((e) => e.id === me.employee_id)?.photo_id : null;
   const entries: (NavLeaf | NavGroup)[] = [];
-  for (const n of me.role === 'admin' ? [...NAV, { href: '/mail-stats', label: 'E-mail Statistics', short: 'E-mail Stats', icon: Inbox } as NavLeaf, { href: '/admin', label: 'Administration', short: 'Administration', icon: Settings } as NavLeaf] : NAV) {
-    if ('children' in n) { const kids = n.children.filter((k) => canSeeTab(me, k.href)); if (kids.length) entries.push({ ...n, children: kids }); }
+  for (const n of me.role === 'admin' ? [...NAV, { href: '/admin', label: 'Administration', short: 'Administration', icon: Settings } as NavLeaf] : NAV) {
+    if ('children' in n) { const kids = n.children.filter((k) => (k.href === '/mail-stats' ? me.role === 'admin' : canSeeTab(me, k.href)));   /* E-mail Statistics is for the Administrator only */ if (kids.length) entries.push({ ...n, children: kids }); }
     else if (canSeeTab(me, n.href)) entries.push(n);
   }
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ projects: true, training: true, bimmers: true });
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ projects: true, training: true, bimmers: true, emails: true });
   const tab = tabOfPath(path); const blocked = tab !== null && !canSeeTab(me, tab); const first = firstAllowedTab(me);
   useEffect(() => { if (blocked && first) router.replace(first); }, [blocked, first, router]);
   const active = (h: string) => (h === '/' ? path === '/' : h === '/projects' ? path === '/projects' : path.startsWith(h));
