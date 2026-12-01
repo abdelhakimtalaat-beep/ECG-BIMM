@@ -23,3 +23,8 @@ export function pivot(people: Person[], counts: Count[], ps: string[]): { rows: 
   const totals = ps.map((_, i) => rows.reduce((s, r) => s + r.counts[i], 0));
   return { rows, totals, total: totals.reduce((s, v) => s + v, 0) };
 }
+/** E-mails per week over the whole period (a month counts as 52/12 weeks). */
+export const weeklyRate = (total: number, g: Group, periodCount: number) => total / (g === 'month' ? (periodCount * 52) / 12 : Math.max(1, periodCount));
+/** Green: 10 or more e-mails per week. Orange: from 5 up to 10. Red: below 5 (4 or fewer). */
+export const rateLevel = (perWeek: number): 'green' | 'orange' | 'red' => (perWeek >= 10 ? 'green' : perWeek >= 5 ? 'orange' : 'red');
+export const LEVEL_COLOR = { green: '#16A34A', orange: '#F97316', red: '#DC2626' } as const;

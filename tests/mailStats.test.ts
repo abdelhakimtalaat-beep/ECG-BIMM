@@ -21,3 +21,19 @@ test('import: Excel rows (dates, text dates), CSV, columns and errors', () => {
   assert.deepEqual(parseCsv('From: (Address),Received\r\n"a@ecgsa.com","12/1/2026, 8:00 AM"\r\n'), [['From: (Address)', 'Received'], ['a@ecgsa.com', '12/1/2026, 8:00 AM']]);
   assert.deepEqual(entryIds([{ sender: 'a@b.com', local: '2026-01-01 00:00:00' }, { sender: 'a@b.com', local: '2026-01-01 00:00:00' }, { sender: 'c@b.com', local: '2026-01-01 00:00:00' }]), ['x:a@b.com|2026-01-01 00:00:00|1', 'x:a@b.com|2026-01-01 00:00:00|2', 'x:c@b.com|2026-01-01 00:00:00|1']);
 });
+import { DEFAULT_IGNORE, baseSubject, cleanPhrases, isIgnored } from '../lib/mailIgnore.ts';
+test('ignore list: the real ACC subjects are skipped, real questions are kept', () => {
+  for (const s of ['RE: 3743-QCC-Forma add', 'RE: 3656-Liwan Najd Compound-Forma add', 'RE: 3444-ACC', 'RE: 3710 - ACC access', 'FW: RE: 3710 - acc ACCESS']) assert.ok(isIgnored(s, DEFAULT_IGNORE), s);
+  for (const s of ['RE: 3688-MADINATY-PLOT 13-Tender submission', 'ACC model problem in Revit', 'RE: 3444-ACC sync error', '', null, undefined]) assert.ok(!isIgnored(s as any, DEFAULT_IGNORE), String(s));
+  assert.equal(baseSubject('RE: Fwd: RE: hello'), 'hello'); assert.ok(isIgnored('Permission request', ['^permission'])); assert.ok(!isIgnored('Re: no permission', ['^permission'])); assert.ok(isIgnored('Weekly', ['^weekly$'])); assert.ok(!isIgnored('Weekly plan', ['^weekly$']));
+  assert.deepEqual(cleanPhrases('  a  b \n\nA B\n$\n^\nx'), ['a b', 'x']); assert.equal(cleanPhrases(Array.from({ length: 80 }, (_, i) => 'p' + i)).length, 50);
+});
+test('import: the Subject column is optional and kept for the ignore rule', () => {
+  const r = parseMailRows([['DateTimeReceived', 'Address', 'Subject'], ['12/1/2026 8:00 AM', 'a@ecgsa.com', 'RE: 3710 - ACC access']]); assert.equal(r.hasSubject, true); assert.equal(r.entries[0].subject, 'RE: 3710 - ACC access');
+  assert.equal(parseMailRows([['DateTimeReceived', 'Address'], ['12/1/2026 8:00 AM', 'a@ecgsa.com']]).hasSubject, false);
+});
+import { rateLevel, weeklyRate } from '../lib/mailStats.ts';
+test('colour code: green >= 10 per week, orange 5 to under 10, red 4 or fewer', () => {
+  assert.deepEqual([12, 10, 9.9, 5, 4.9, 4, 0].map(rateLevel), ['green', 'green', 'orange', 'orange', 'red', 'red', 'red']);
+  assert.equal(weeklyRate(120, 'week', 12), 10); assert.equal(weeklyRate(5, 'week', 0), 5); assert.ok(Math.abs(weeklyRate(52, 'month', 3) - 52 / 13) < 1e-9);
+});
