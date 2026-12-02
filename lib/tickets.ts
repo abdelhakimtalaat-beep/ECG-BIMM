@@ -1,10 +1,12 @@
 // BIM Ticket (troubleshooting / new tool) workflow rules and e-mail texts (pure; unit tested). No imports on purpose.
-//   New ticket -> routed automatically: Troubleshooting -> the BIM Managers and BIM Coordinators of the selected project; New Tool -> the BIM Managers only (project BIM).   (Assigned)
+//   New ticket -> routed automatically: Troubleshooting -> the BIM Managers and BIM Coordinators of the selected project; New Tool / New Skill -> the BIM Managers only (project BIM).   (Assigned)
 //   The engineer solves it (final solution = text + image) or hands it to a colleague from the org chart -> Answered = waiting for review
 //   -> (a reviewer edits and confirms) Resolved + e-mail to the requester.   A reviewer may return a solution to the engineer.
 //   When nobody can be found automatically the ticket stays New and the Administrator transfers it.
 export const SOFTWARE = ['Revit', 'Civil 3D', 'Navisworks', 'Autodesk Forma', 'AutoCAD', 'Other'] as const;
-export const TICKET_TYPES = ['Troubleshooting', 'New Tool'] as const;
+export const TICKET_TYPES = ['Troubleshooting', 'New Tool', 'New Skill'] as const;
+/** New Tool and New Skill tickets always belong to project BIM and go to the BIM Managers only. */
+export const isBimType = (type: string) => type === 'New Tool' || type === 'New Skill';
 export const PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'] as const;
 export const TICKET_STATUSES = ['New', 'Assigned', 'Answered', 'Resolved'] as const;
 export const STATUS_LABEL: Record<string, string> = { New: 'New', Assigned: 'Assigned', Answered: 'Awaiting review', Resolved: 'Resolved' };
@@ -15,8 +17,8 @@ export const priorityRank = (p: string) => PRIORITIES.indexOf(p as any);
 /** recipient = the person was one of the engineers the ticket was routed to (while nobody has taken it, any of them may solve it). */
 export interface TicketLite { status: string; requester_id: string | null; assignee_id: string | null; recipient?: boolean }
 export const RD_LABEL = 'R&D BIM Engineer';
-/** Who a new ticket goes to: Troubleshooting -> BIM Managers/Coordinators of the project; New Tool -> the BIM Managers only (project BIM), who solve it or forward it to an engineer. */
-export const routeLabel = (type: string) => (type === 'New Tool' ? 'BIM Managers' : 'BIM Managers and BIM Coordinators of the project');
+/** Who a new ticket goes to: Troubleshooting -> BIM Managers/Coordinators of the project; New Tool / New Skill -> the BIM Managers only (project BIM), who solve it or forward it to an engineer. */
+export const routeLabel = (type: string) => (isBimType(type) ? 'BIM Managers' : 'BIM Managers and BIM Coordinators of the project');
 export interface Actor { id: string; role: string; reviewer?: boolean }
 export const isAdmin = (u: Actor) => u.role === 'admin';
 /** Reviewers are chosen by the Administrator: they review, edit and confirm the answers (the Administrator always can). */

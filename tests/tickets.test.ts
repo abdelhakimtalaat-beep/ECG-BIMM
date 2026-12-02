@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mailHint } from '../lib/mailHints.ts';
-import { routeLabel, canAnswer, canAssign, canReopen, canResolve, canReturn, canView, canWatch, parseWatchers, validateWatchers, showDraft, ticketMessage, ticketNo, validateNew } from '../lib/tickets.ts';
+import { TICKET_TYPES, isBimType, routeLabel, canAnswer, canAssign, canReopen, canResolve, canReturn, canView, canWatch, parseWatchers, validateWatchers, showDraft, ticketMessage, ticketNo, validateNew } from '../lib/tickets.ts';
 const adm = { id: 'a', role: 'admin' }, eng = { id: 'e', role: 'bim_specialist' }, req = { id: 'r', role: 'viewer' }, other = { id: 'o', role: 'bim_manager' };
 const t = (status: string) => ({ status, requester_id: 'r', assignee_id: 'e' });
 test('who can see', () => { for (const u of [adm, eng, req]) assert.ok(canView(u, t('New'))); assert.ok(!canView(other, t('New'))); assert.ok(!canView(req, { status: 'New', requester_id: 'x', assignee_id: null })); });
@@ -100,4 +100,9 @@ test('reopen: requester, receiver, reviewer and admin', () => {
   const t = { status: 'Resolved', requester_id: 'r', assignee_id: 'e' }, rev = { id: 'v', role: 'user', reviewer: true };
   assert.ok(canReopen({ id: 'r', role: 'user' }, t) && canReopen({ id: 'e', role: 'user' }, t) && canReopen({ id: 'x', role: 'user' }, { ...t, recipient: true }) && canReopen(rev, t) && canReopen({ id: 'a', role: 'admin' }, t));
   assert.ok(!canReopen({ id: 'z', role: 'user' }, t) && !canReopen({ id: 'r', role: 'user' }, { ...t, status: 'Assigned' }));
+});
+
+test('New Skill: a ticket type that works like New Tool (project BIM, BIM Managers only)', () => {
+  assert.ok((TICKET_TYPES as readonly string[]).includes('New Skill')); assert.ok(isBimType('New Tool') && isBimType('New Skill') && !isBimType('Troubleshooting') && !isBimType(''));
+  assert.equal(routeLabel('New Skill'), 'BIM Managers'); assert.equal(validateNew({ project_id: 'p', ticket_type: 'New Skill', software: 'Revit', title: 'Teach Dynamo', problem: 'We need a Dynamo skill course', priority: 'Low', extension: '123' }), null);
 });

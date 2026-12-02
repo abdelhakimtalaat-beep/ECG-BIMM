@@ -1,12 +1,13 @@
+import { isBimType } from './tickets';
 // Who a BIM ticket goes to, and who it can be handed over to. People are matched to portal users by e-mail (the org chart e-mail is the sign-in name).
 import { q } from './db';
 
 export interface Person { id: string; email: string; name: string }
 const uniq = (rows: Person[]) => [...new Map(rows.map((r) => [r.id, r])).values()];
 
-/** Troubleshooting -> the BIM Managers and BIM Coordinators assigned to the project. New Tool -> the BIM Managers only (they forward it to an engineer). The sender is never his own recipient. */
+/** Troubleshooting -> the BIM Managers and BIM Coordinators assigned to the project. New Tool / New Skill -> the BIM Managers only (they forward it to an engineer). The sender is never his own recipient. */
 export async function routeRecipients(type: string, projectId: string, exceptId?: string | null): Promise<Person[]> {
-  const rows = type === 'New Tool'
+  const rows = isBimType(type)
     ? await q<Person>(`select u.id, u.email, coalesce(e.name, u.full_name, u.email) as name from users u left join employees e on lower(e.email)=lower(u.email) where u.active and (u.role='bim_manager' or (e.active and e.job_category='bim_manager'))`)
     : await q<Person>(`select u.id, u.email, coalesce(e.name, u.full_name, u.email) as name from project_assignments pa join employees e on e.id=pa.employee_id and e.active join users u on lower(u.email)=lower(e.email) and u.active where pa.project_id=$1 and pa.role in ('manager','coordinator')`, [projectId]);
   return uniq(rows).filter((r) => r.id !== exceptId).sort((a, b) => a.name.localeCompare(b.name));
