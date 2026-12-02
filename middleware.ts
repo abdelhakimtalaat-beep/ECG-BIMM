@@ -3,7 +3,7 @@ import { SignJWT, jwtVerify } from 'jose';
 
 // Page-level gate. API routes do their own authentication and authorisation (lib/auth.ts, lib/perm.ts).
 const PUBLIC = ['/login', '/setup'];
-const PWA_FILES = ['/manifest.webmanifest', '/sw.js', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png']; // must load before sign-in so the phone can install the app
+const PWA_FILES = ['/manifest.webmanifest', '/sw.js', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png']; // must load before sign-in so the phone can install the app
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
   if (pathname.startsWith('/api')) { const h = new Headers(req.headers); h.set('x-ecg-path', pathname); h.set('x-ecg-method', req.method); return NextResponse.next({ request: { headers: h } }); }   /* lets the server limit general-access (guest) sessions per request */
