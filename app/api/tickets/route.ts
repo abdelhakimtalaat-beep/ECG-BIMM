@@ -25,6 +25,7 @@ export async function POST(req: Request) {
   return handle(async () => {
     const me = await requireTab('/troubleshooting'); const b = body.parse(await json(req));
     const bad = validateNew(b) ?? validateWatchers(b.watchers ?? []); if (bad) throw new ApiError(400, bad);
+    if (me.is_guest && Number((await one<{ n: number }>(`select count(*)::int as n from tickets where requester_id=$1 and created_at > now() - interval '1 day'`, [me.id]))?.n ?? 0) >= 10) throw new ApiError(429, 'You can send up to 10 tickets a day with general access');
     if (isBimType(b.ticket_type.trim())) { const bim = await bimProjectId(); if (bim) b.project_id = bim; }   /* New Tool and New Skill tickets always belong to project BIM */
     const p = await one<{ name: string; project_no: string | null }>('select name, project_no from projects where id=$1', [b.project_id]); if (!p) throw new ApiError(404, 'Project not found');
     if (b.image_id && !(await one(`select 1 x from attachments where id=$1 and kind='ticket_image' and created_by=$2`, [b.image_id, me.email]))) throw new ApiError(400, 'The image was not found. Attach it again');

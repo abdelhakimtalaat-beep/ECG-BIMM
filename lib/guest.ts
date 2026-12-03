@@ -1,7 +1,7 @@
 // General access (one-time password sign-in, read only). Pure helpers; unit tested. No imports on purpose.
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 
-export interface GuestCfg { enabled: boolean; tabs: string[]; domains: string[]; downloads: boolean }   /* downloads: may a guest download files / export? Off by default */
+export interface GuestCfg { enabled: boolean; tabs: string[]; domains: string[]; downloads: boolean; trustReset?: string | null }   /* trustReset: remembered devices older than this are cancelled. downloads: may a guest download files / export? Off by default */
 export const OTP_MINUTES = 10, OTP_MAX_ATTEMPTS = 5;
 
 export const normalizeEmail = (e: unknown): string | null => { const s = String(e ?? '').trim().toLowerCase(); return s.length <= 200 && /^[^\s@,;<>()"']+@[^\s@,;<>()"']+\.[^\s@,;<>()"']{2,}$/.test(s) ? s : null; };
@@ -29,13 +29,18 @@ export function guestApiAllowed(method: string | null, path: string | null, tabs
   if (!method || !path) return false; const p = path.replace(/^\/api\//, '').replace(/\/+$/, '');
   if (p === 'auth/logout') return method === 'POST';
   if (downloads && method === 'POST') { const m = p.match(/^export\/(projects|reels|workload)$/); return !!m && EXPORT_TABS[m[1]].some((t) => tabs.includes(t)); }
+  if (tabs.includes('/troubleshooting')) {   /* BIM Ticket: a guest sends tickets and follows his own (what he may do with a ticket is decided by the ticket rules, he can only reopen and add watchers) */
+    if (p === 'tickets') return method === 'GET' || method === 'POST';
+    if (p === 'tickets/image') return method === 'POST';
+    if (/^tickets\/[0-9a-f-]{36}$/i.test(p)) return method === 'GET' || method === 'PATCH';
+  }
   if (method !== 'GET' && method !== 'HEAD') return false;
   if (p === 'auth/me' || p === 'logo' || p === 'data') return true;
   if (!tabs.length) return false;
   if (p === 'acc/model') return tabs.includes('/projects') || tabs.includes('/projects/map') || tabs.includes('/');   /* the 3D model viewer of a project (not the model picker, which is acc/model/browse) */
   if (p === 'acc/locations') return tabs.includes('/projects/map');   /* map pins (GET only: the refresh is a POST and is refused above) */
   if (/^(projects|employees)\/[^/]+\/photo$/.test(p)) return true;
-  if (p.startsWith('files/')) return tabs.some((t) => ['/projects', '/projects/map', '/projects/clients', '/', '/org', '/teams', '/contacts'].includes(t));
+  if (p.startsWith('files/')) return tabs.some((t) => ['/projects', '/projects/map', '/projects/clients', '/', '/org', '/teams', '/contacts', '/troubleshooting'].includes(t));
   if (p.startsWith('employees/')) return false;   /* HR data, CV and documents of an employee */
   const hit = PREFIX_TABS.find(([k]) => p === k || p.startsWith(k + '/'));
   return !!hit && hit[1].some((t) => tabs.includes(t));

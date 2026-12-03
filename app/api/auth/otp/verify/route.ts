@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { randomBytes } from 'node:crypto';
 import { handle, json, ok } from '@/lib/api';
-import { ApiError, createSession, hash, recordFail, throttle } from '@/lib/auth';
+import { ApiError, createSession, hash, issueTrust, recordFail, throttle } from '@/lib/auth';
 import { audit, one, q } from '@/lib/db';
 import { getGuestCfg } from '@/lib/guestServer';
 import { hashCode, normalizeEmail, OTP_MAX_ATTEMPTS, sameHash } from '@/lib/guest';
@@ -28,7 +28,7 @@ export async function POST(req: Request) {
       u = await one<{ id: string; is_guest: boolean; active: boolean }>(`insert into users(email,full_name,password_hash,role,is_guest,active) values($1,$2,$3,'viewer',true,true) returning id,is_guest,active`, [email, name, await hash(randomBytes(24).toString('hex'))]);
     }
     await q('update users set last_login_at=now() where id=$1', [u!.id]); await audit(null, email, 'login', 'guest', u!.id, 'General access sign-in (one-time code)');
-    await createSession(u!.id);
+    await createSession(u!.id); await issueTrust(email);   /* this browser is remembered: after signing out, no new code is needed here */
     return ok();
   });
 }

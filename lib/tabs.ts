@@ -39,7 +39,7 @@ export const navLeaves = (): NavDef[] => NAV_TREE.flatMap((n) => (isGroup(n) ? n
 // Built from the portal menu (lib/navTree.ts): a new tab added to the menu is available here, for restricted users and for General access, with no other change.
 export const TAB_LIST: readonly { href: string; label: string }[] = navLeaves().filter((n) => !n.admin).map((n) => ({ href: n.href, label: n.tabLabel ?? n.short }));
 /** Tabs that general access (one-time password sign-in) can never show. */
-export const GUEST_EXCLUDED: readonly string[] = ['/troubleshooting', '/admin'];
+export const GUEST_EXCLUDED: readonly string[] = ['/admin'];
 export const GUEST_TABS = TAB_LIST.filter((t) => !GUEST_EXCLUDED.includes(t.href));
 export const TAB_HREFS: string[] = TAB_LIST.map((t) => t.href);
 type U = { role: string; allowed_tabs?: string[] | null };

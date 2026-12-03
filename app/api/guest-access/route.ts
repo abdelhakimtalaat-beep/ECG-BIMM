@@ -11,7 +11,7 @@ const guests = () => q('select id,email,full_name,active,last_login_at,created_a
 /** Administrator: general-access settings (on/off, e-mail domains, tabs) and the list of guests. */
 export async function GET() { return handle(async () => { await requireUser(['admin']); return ok({ cfg: await getGuestCfg(), guests: await guests() }); }); }
 const body = z.object({
-  enabled: z.boolean().optional(), downloads: z.boolean().optional(), tabs: z.array(z.string()).max(40).optional(), domains: z.union([z.string().max(2000), z.array(z.string().max(100)).max(50)]).optional(),
+  enabled: z.boolean().optional(), downloads: z.boolean().optional(), reset_trust: z.boolean().optional(), tabs: z.array(z.string()).max(40).optional(), domains: z.union([z.string().max(2000), z.array(z.string().max(100)).max(50)]).optional(),
   set_active: z.object({ id: z.string().uuid(), active: z.boolean() }).optional(),
 });
 export async function PUT(req: Request) {
@@ -20,8 +20,8 @@ export async function PUT(req: Request) {
     if (b.set_active) { await q('update users set active=$2 where id=$1 and is_guest', [b.set_active.id, b.set_active.active]); await audit(null, me.email, 'update', 'guest', b.set_active.id, b.set_active.active ? 'Guest unblocked' : 'Guest blocked'); }
     else {
       const cur = await getGuestCfg();
-      const next = { enabled: b.enabled ?? cur.enabled, tabs: b.tabs ? b.tabs.filter((t) => GUEST_TABS.some((x) => x.href === t)) : cur.tabs, domains: b.domains !== undefined ? parseDomains(b.domains) : cur.domains, downloads: b.downloads ?? cur.downloads };
-      await saveGuestCfg(next); await audit(null, me.email, 'update', 'guest_access', null, `General access ${next.enabled ? 'ON' : 'OFF'}; ${next.tabs.length} tab(s); downloads ${next.downloads ? 'allowed' : 'blocked'}; domains: ${next.domains.join(', ') || 'any'}`);
+      const next = { enabled: b.enabled ?? cur.enabled, tabs: b.tabs ? b.tabs.filter((t) => GUEST_TABS.some((x) => x.href === t)) : cur.tabs, domains: b.domains !== undefined ? parseDomains(b.domains) : cur.domains, downloads: b.downloads ?? cur.downloads, trustReset: b.reset_trust ? new Date().toISOString() : cur.trustReset ?? null };
+      await saveGuestCfg(next); await audit(null, me.email, 'update', 'guest_access', null, `General access ${next.enabled ? 'ON' : 'OFF'}; ${next.tabs.length} tab(s); downloads ${next.downloads ? 'allowed' : 'blocked'}${b.reset_trust ? '; remembered devices cancelled (a new code is required from everyone)' : ''}; domains: ${next.domains.join(', ') || 'any'}`);
     }
     return ok({ cfg: await getGuestCfg(), guests: await guests() });
   });

@@ -20,7 +20,19 @@ export async function createSession(userId: string) {
   const jar = await cookies();
   jar.set(COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: MAX_AGE });
 }
-export async function destroySession() { (await cookies()).delete(COOKIE); }
+export async function destroySession() { (await cookies()).delete(COOKIE); }   /* signing out keeps the "remembered device" cookie below on purpose */
+
+/** General access: after a person has used a one-time code, this browser is remembered for TRUST_DAYS (renewed at every sign-in), so signing out and in again needs no new code.
+ *  It is a signed, httpOnly cookie bound to that e-mail address; the Administrator can cancel every remembered device at once ("Require a new code from everyone"). */
+export const TRUST_COOKIE = 'ecg_trust'; export const TRUST_DAYS = 90;
+export async function issueTrust(email: string) {
+  const age = 60 * 60 * 24 * TRUST_DAYS; const token = await new SignJWT({ em: email, typ: 'guest-trust' }).setProtectedHeader({ alg: 'HS256' }).setIssuedAt().setExpirationTime(`${age}s`).sign(secret());
+  (await cookies()).set(TRUST_COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: age });
+}
+export async function trustedGuest(): Promise<{ email: string; iat: number } | null> {
+  const t = (await cookies()).get(TRUST_COOKIE)?.value; if (!t) return null;
+  try { const { payload } = await jwtVerify(t, secret()); return payload.typ === 'guest-trust' && typeof payload.em === 'string' && typeof payload.iat === 'number' ? { email: payload.em, iat: payload.iat } : null; } catch { return null; }
+}
 
 export class ApiError extends Error {
   status: number;

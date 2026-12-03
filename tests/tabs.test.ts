@@ -15,7 +15,7 @@ import { guestApiAllowed } from '../lib/guest.ts';
 test('tab lists are built from the menu (a new menu tab appears everywhere), the admin-only tab is never offered', () => {
   const leaves = NAV_TREE.flatMap((n) => (isGroup(n) ? n.children : [n]));
   assert.deepEqual(TAB_LIST.map((t) => t.href), leaves.filter((l) => !l.admin).map((l) => l.href)); assert.ok(!TAB_HREFS.includes('/mail-stats') && leaves.some((l) => l.href === '/mail-stats' && l.admin));
-  assert.ok(!GUEST_TABS.some((t) => t.href === '/troubleshooting' || t.href === '/admin')); assert.equal(GUEST_TABS.length, TAB_LIST.length - 1);
+  assert.ok(GUEST_TABS.some((t) => t.href === '/troubleshooting')); assert.ok(!GUEST_TABS.some((t) => t.href === '/admin' || t.href === '/mail-stats')); assert.equal(GUEST_TABS.length, TAB_LIST.length);
   assert.ok(new Set(leaves.map((l) => l.href)).size === leaves.length);   /* no tab twice */
   assert.equal(TAB_LIST.find((t) => t.href === '/')!.label, 'Executive Dashboard'); assert.equal(TAB_LIST.find((t) => t.href === '/reels')!.label, 'BIM Reels');
 });
@@ -26,4 +26,12 @@ test('general access downloads: exports only when allowed and only for the enabl
   assert.equal(guestApiAllowed('POST', '/api/export/workload', ['/reels'], true), false); assert.equal(guestApiAllowed('POST', '/api/export/projects', [], true), false);
   assert.equal(guestApiAllowed('POST', '/api/export/other', t, true), false); assert.equal(guestApiAllowed('POST', '/api/tasks', t, true), false); assert.equal(guestApiAllowed('PUT', '/api/projects', t, true), false);
   assert.equal(guestApiAllowed('GET', '/api/projects', t, true), true);
+});
+
+test('general access BIM Ticket: a guest sends tickets and follows his own, nothing more', () => {
+  const on = ['/troubleshooting'], id = '0b2f3c4d-1111-4222-8333-444455556666';
+  assert.ok(guestApiAllowed('GET', '/api/tickets', on) && guestApiAllowed('POST', '/api/tickets', on) && guestApiAllowed('POST', '/api/tickets/image', on) && guestApiAllowed('GET', `/api/tickets/${id}`, on) && guestApiAllowed('PATCH', `/api/tickets/${id}`, on));
+  assert.ok(!guestApiAllowed('DELETE', `/api/tickets/${id}`, on) && !guestApiAllowed('PUT', '/api/tickets', on) && !guestApiAllowed('PATCH', '/api/tickets', on) && !guestApiAllowed('POST', `/api/tickets/${id}`, on));
+  assert.ok(!guestApiAllowed('GET', '/api/tickets', ['/projects']) && !guestApiAllowed('POST', '/api/tickets', []) && !guestApiAllowed('POST', '/api/tickets/image', ['/projects']));   /* tab not ticked */
+  assert.ok(guestApiAllowed('GET', '/api/files/abc', on) && guestApiAllowed('GET', '/api/data', on) && !guestApiAllowed('GET', '/api/ticket-reviewers', on));
 });
