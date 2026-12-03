@@ -11,12 +11,12 @@ import { isAdmin, isBimType, isReviewer, parseWatchers, validateNew, validateWat
 export const dynamic = 'force-dynamic';
 const body = z.object({ project_id: z.string().uuid(), ticket_type: z.string(), software: z.string(), title: z.string(), problem: z.string(), priority: z.string(), extension: z.string(), mobile: z.string().nullish(), image_id: z.string().uuid().nullish(), watchers: z.array(z.string()).max(30).nullish() });
 
-/** The queries the person may see: the Administrator sees all; everybody else the ones he sent or that were transferred to him. */
+/** The queries the person may see: the Administrator sees all; everybody else the ones he sent or that were transferred to him, plus every resolved ticket. */
 export async function GET() {
   return handle(async () => {
     const me0 = await requireTab('/troubleshooting'); const me = await actorOf(me0);
     const rows = await q(`select t.id, t.ticket_no, t.ticket_type, t.project_id, t.project_name, t.software, t.title, t.priority, t.status, t.requester_id, t.requester_name, t.assignee_id, t.assignee_name, t.created_at, t.updated_at, t.resolved_at, exists (select 1 from ticket_recipients r where r.ticket_id=t.id and r.user_id=$1) as recipient
-      from tickets t ${isReviewer(me) ? '' : 'where t.requester_id=$1 or t.assignee_id=$1 or exists (select 1 from ticket_recipients r where r.ticket_id=t.id and r.user_id=$1)'} order by (t.status='Resolved'), t.created_at desc`, [me.id]);
+      from tickets t ${isReviewer(me) ? '' : "where t.status='Resolved' or t.requester_id=$1 or t.assignee_id=$1 or exists (select 1 from ticket_recipients r where r.ticket_id=t.id and r.user_id=$1)"} order by (t.status='Resolved'), t.created_at desc`, [me.id]);
     return ok({ tickets: rows, reviewer: isReviewer(me), admin: isAdmin(me) });
   });
 }

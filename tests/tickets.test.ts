@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mailHint } from '../lib/mailHints.ts';
-import { TICKET_TYPES, isBimType, routeLabel, canAnswer, canAssign, canReopen, canResolve, canReturn, canView, canWatch, parseWatchers, validateWatchers, showDraft, ticketMessage, ticketNo, validateNew } from '../lib/tickets.ts';
+import { SOFTWARE, problemHint, isInvolved, TICKET_TYPES, isBimType, routeLabel, canAnswer, canAssign, canReopen, canResolve, canReturn, canView, canWatch, parseWatchers, validateWatchers, showDraft, ticketMessage, ticketNo, validateNew } from '../lib/tickets.ts';
 const adm = { id: 'a', role: 'admin' }, eng = { id: 'e', role: 'bim_specialist' }, req = { id: 'r', role: 'viewer' }, other = { id: 'o', role: 'bim_manager' };
 const t = (status: string) => ({ status, requester_id: 'r', assignee_id: 'e' });
 test('who can see', () => { for (const u of [adm, eng, req]) assert.ok(canView(u, t('New'))); assert.ok(!canView(other, t('New'))); assert.ok(!canView(req, { status: 'New', requester_id: 'x', assignee_id: null })); });
@@ -105,4 +105,17 @@ test('reopen: requester, receiver, reviewer and admin', () => {
 test('New Skill: a ticket type that works like New Tool (project BIM, BIM Managers only)', () => {
   assert.ok((TICKET_TYPES as readonly string[]).includes('New Skill')); assert.ok(isBimType('New Tool') && isBimType('New Skill') && !isBimType('Troubleshooting') && !isBimType(''));
   assert.equal(routeLabel('New Skill'), 'BIM Managers'); assert.equal(validateNew({ project_id: 'p', ticket_type: 'New Skill', software: 'Revit', title: 'Teach Dynamo', problem: 'We need a Dynamo skill course', priority: 'Low', extension: '123' }), null);
+});
+
+test('resolved tickets are visible to everybody, open ones are not; contact details stay private', () => {
+  const other = { id: 'z', role: 'user' }, rev = { id: 'v', role: 'user', reviewer: true }, mk = (status: string) => ({ status, requester_id: 'r', assignee_id: 'e' });
+  assert.ok(canView(other, mk('Resolved')) && !canView(other, mk('Answered')) && !canView(other, mk('Assigned')) && !canView(other, mk('New')));
+  assert.ok(!isInvolved(other, mk('Resolved')) && isInvolved({ id: 'r', role: 'user' }, mk('Resolved')) && isInvolved({ id: 'e', role: 'user' }, mk('Resolved')) && isInvolved(rev, mk('Resolved')) && isInvolved(other, { ...mk('Resolved'), recipient: true }));
+  assert.ok(!canReopen(other, mk('Resolved')));   /* seeing it does not allow reopening it */
+});
+test('software list and the description hint by ticket type', () => {
+  for (const s of ['Plant 3D', 'InfraWorks', 'ArcGIS', 'Revit', 'Other']) assert.ok((SOFTWARE as readonly string[]).includes(s)); assert.equal(SOFTWARE[SOFTWARE.length - 1], 'Other');
+  assert.equal(validateNew({ project_id: 'p', ticket_type: 'Troubleshooting', software: 'ArcGIS', title: 'Layer will not load', problem: 'The layer fails to load in ArcGIS', priority: 'Low', extension: '12' }), null);
+  assert.match(problemHint('Troubleshooting'), /what happened.*error message.*trials/i); assert.match(problemHint('New Tool'), /what the tool should do.*why it is needed/i);
+  assert.match(problemHint('New Skill'), /step-by-step process.*execution order.*mandatory requirements.*exceptions.*which tools.*inputs.*deliverables/i); assert.match(problemHint(''), /Select the ticket type/);
 });

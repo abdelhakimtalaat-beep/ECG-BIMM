@@ -6,7 +6,7 @@ import { adminsOf, loadImage, mailAdmins, mailReviewers, mailTicket, mailWatcher
 import { orgPeople, routeRecipients } from '@/lib/ticketRouting';
 import { employeeOfUser, setTicketTaskStatus, syncTicketTask, ticketTask } from '@/lib/ticketTasks';
 import { actorOf } from '@/lib/ticketAccess';
-import { canAnswer, canAssign, canReopen, canResolve, canReturn, canView, canWatch, isAdmin, isReviewer, parseWatchers, showDraft, validateWatchers } from '@/lib/tickets';
+import { isInvolved, canAnswer, canAssign, canReopen, canResolve, canReturn, canView, canWatch, isAdmin, isReviewer, parseWatchers, showDraft, validateWatchers } from '@/lib/tickets';
 
 export const dynamic = 'force-dynamic';
 const uuid = z.string().uuid();
@@ -34,7 +34,7 @@ export async function GET(_: Request, ctx: { params: Promise<{ id: string }> }) 
     const task = showDraft(me, t) ? await ticketTask(id) : null; const draft = showDraft(me, t); const events = await q(`select at, by_name, action, note from ticket_events where ticket_id=$1 ${draft ? '' : 'and not internal'} order by at`, [id]);
     const { draft_answer, draft_image_id, draft_by, draft_at, recipient, ...pub } = t; const people = canAssign(me, t) ? await orgPeople(me.id) : [];
     const seeWatchers = isReviewer(me) || t.requester_id === me.id; const watchers = seeWatchers ? await watchersOf(id) : [];
-    return ok({ ticket: { ...pub, recipient, task, watchers, can_watch: canWatch(me, t), requester_email: isAdmin(me) || me.reviewer || t.requester_id === me.id ? t.requester_email : null, ...(draft ? { draft_answer, draft_image_id, draft_by, draft_at } : {}), final_answer: t.status === 'Resolved' || draft ? t.final_answer : null }, events, people });
+    return ok({ ticket: { ...pub, recipient, task, watchers, can_watch: canWatch(me, t), requester_email: isAdmin(me) || me.reviewer || t.requester_id === me.id ? t.requester_email : null, extension: isInvolved(me, t) ? t.extension : null, mobile: isInvolved(me, t) ? t.mobile : null, ...(draft ? { draft_answer, draft_image_id, draft_by, draft_at } : {}), final_answer: t.status === 'Resolved' || draft ? t.final_answer : null }, events, people });
   });
 }
 

@@ -3,7 +3,12 @@
 //   The engineer solves it (final solution = text + image) or hands it to a colleague from the org chart -> Answered = waiting for review
 //   -> (a reviewer edits and confirms) Resolved + e-mail to the requester.   A reviewer may return a solution to the engineer.
 //   When nobody can be found automatically the ticket stays New and the Administrator transfers it.
-export const SOFTWARE = ['Revit', 'Civil 3D', 'Navisworks', 'Autodesk Forma', 'AutoCAD', 'Other'] as const;
+export const SOFTWARE = ['Revit', 'Civil 3D', 'Navisworks', 'Autodesk Forma', 'AutoCAD', 'Plant 3D', 'InfraWorks', 'ArcGIS', 'Other'] as const;
+/** What to write in the description box, by ticket type (shown as the hint inside the box). */
+export const problemHint = (type: string): string => type === 'Troubleshooting' ? 'What happened, what you expected, any error message, and any trials you made to solve it'
+  : type === 'New Tool' ? 'What the tool should do, and why it is needed'
+  : type === 'New Skill' ? 'Mention the step-by-step process, the task execution order, the mandatory requirements, the exceptions, which tools to use, and the inputs and expected deliverables'
+  : 'Select the ticket type first: this box then tells you what to write';
 export const TICKET_TYPES = ['Troubleshooting', 'New Tool', 'New Skill'] as const;
 /** New Tool and New Skill tickets always belong to project BIM and go to the BIM Managers only. */
 export const isBimType = (type: string) => type === 'New Tool' || type === 'New Skill';
@@ -23,8 +28,10 @@ export interface Actor { id: string; role: string; reviewer?: boolean }
 export const isAdmin = (u: Actor) => u.role === 'admin';
 /** Reviewers are chosen by the Administrator: they review, edit and confirm the answers (the Administrator always can). */
 export const isReviewer = (u: Actor) => isAdmin(u) || u.reviewer === true;
-/** The Administrator and the reviewers see every ticket; everybody else sees the ones he sent or that were transferred to him. */
-export const canView = (u: Actor, t: TicketLite) => isReviewer(u) || (!!t.requester_id && t.requester_id === u.id) || (!!t.assignee_id && t.assignee_id === u.id) || t.recipient === true;
+/** The Administrator and the reviewers see every ticket; everybody else sees the ones he sent or that were transferred to him, and EVERY resolved ticket (the solutions are shared with all users). */
+export const canView = (u: Actor, t: TicketLite) => t.status === 'Resolved' || isReviewer(u) || (!!t.requester_id && t.requester_id === u.id) || (!!t.assignee_id && t.assignee_id === u.id) || t.recipient === true;
+/** Involved in the ticket (sent it, answers it, was routed it, reviews it): sees the requester's contact details. Others only read a resolved ticket. */
+export const isInvolved = (u: Actor, t: TicketLite) => isReviewer(u) || (!!t.requester_id && t.requester_id === u.id) || (!!t.assignee_id && t.assignee_id === u.id) || t.recipient === true;
 /** The engineer it was transferred to answers while it is Assigned; the Administrator may answer anything that is not resolved. */
 export const canAnswer = (u: Actor, t: TicketLite) => (isAdmin(u) && t.status !== 'Resolved') || (t.status === 'Assigned' && ((!!t.assignee_id && t.assignee_id === u.id) || (!t.assignee_id && t.recipient === true)));
 /** Whoever may solve it may also hand it over to another person from the org chart. */
