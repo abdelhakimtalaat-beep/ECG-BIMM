@@ -6,7 +6,7 @@ import { ArrowLeft, Download, Minus, Rows3, Plus, Search, Trash2, Workflow } fro
 import { useApp } from '@/components/store';
 import { ProcessDiagram } from '@/components/ProcessDiagram';
 import { Confirm, Empty, Field, Modal, PageHeader, Spinner, StatusBadge, useToast } from '@/components/ui';
-import { api, fmtDateTime } from '@/lib/client';
+import { api, fmtDateTime, guardDownload } from '@/lib/client';
 import { STATUSES } from '@/lib/types';
 import { canEditProject } from '@/lib/can';
 import { processMapPng } from '@/lib/processExport';
@@ -99,7 +99,7 @@ function Dashboard({ projectId, onBack }: { projectId: string; onBack: () => voi
     const svg = mapEl?.querySelector('svg') as SVGSVGElement | null; if (!svg || !b || !p) return;
     try {
       const blob = await processMapPng(svg, `${p.project_no ? p.project_no + ' · ' : ''}${p.name} — ${b.name}`, `BIM Process Map · ${new Date().toLocaleDateString('en-GB', { timeZone: 'Africa/Cairo' })} · ${prog.pct}% complete`);
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `Process Map - ${p.name} - ${b.name}.png`.replace(/[\\/:*?"<>|]+/g, '-'); document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      guardDownload(); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `Process Map - ${p.name} - ${b.name}.png`.replace(/[\\/:*?"<>|]+/g, '-'); document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     } catch (e: any) { toast(e.message, 'err'); }
   };
   const states = useMemo(() => { const m: Record<string, StateMap> = {}; for (const r of d?.nodes ?? []) (m[r.building_id] ??= {})[r.node_key] = { status: r.status, comment: r.comment, outcome: r.outcome, outcome_date: r.outcome_date, updated_by: r.updated_by, updated_at: r.updated_at }; return m; }, [d]);

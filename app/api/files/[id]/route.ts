@@ -13,6 +13,7 @@ export async function GET(_: Request, ctx: { params: Promise<{ id: string }> }) 
     if (a.kind === 'employee_doc' && me.role !== 'admin' && !(me.employee_id && await one('select 1 from employee_documents where attachment_id=$1 and employee_id=$2', [id, me.employee_id]))) throw new ApiError(403, 'This document is private');
     if (a.kind === 'ticket_image' && me.role !== 'admin' && !(await getReviewerIds()).includes(me.id) && !(await one('select 1 from tickets where (image_id=$1 or draft_image_id=$1 or final_image_id=$1) and (requester_id=$2 or assignee_id=$2 or exists (select 1 from ticket_recipients r where r.ticket_id=tickets.id and r.user_id=$2))', [id, me.id])) && !(await one(`select 1 from attachments where id=$1 and created_by=$2`, [id, me.email]))) throw new ApiError(403, 'You cannot open this image');
     const isImage = String(a.mime).startsWith('image/');
+    if (me.is_guest && !me.guest_downloads && !isImage) throw new ApiError(403, 'Downloading files is turned off for general access');   /* pictures still show on the page; PDFs and other files are not handed out */
     const safe = String(a.filename || 'file').replace(/[^\w.\- ]+/g, '_');
     const disposition = isImage ? 'inline' : `attachment; filename="${safe}"; filename*=UTF-8''${encodeURIComponent(String(a.filename || 'file'))}`;
     return new Response(new Uint8Array(a.data), { headers: { 'Content-Type': a.mime, 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': disposition } });

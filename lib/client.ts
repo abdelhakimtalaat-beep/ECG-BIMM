@@ -15,13 +15,19 @@ export async function api<T = any>(url: string, opts: { method?: string; body?: 
   return data as T;
 }
 
+/** General access can be set to "no downloads": every save / export in the browser goes through here and is refused (the server refuses the files and exports as well). */
+let noDownloads = false;
+export const setNoDownloads = (v: boolean) => { noDownloads = v; };
+export function guardDownload() { if (noDownloads) throw new Error('Downloading and exporting are turned off for general access'); }
 export async function download(url: string, body: unknown, fallbackName: string) {
+  guardDownload();
   const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!res.ok) { let m = 'Export failed'; try { m = (await res.json()).error || m; } catch {} throw new Error(m); }
   const blob = await res.blob();
   saveBlob(blob, (res.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || fallbackName);
 }
 export function saveBlob(blob: Blob, name: string) {
+  guardDownload();
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
 }

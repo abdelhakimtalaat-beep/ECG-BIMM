@@ -10,3 +10,20 @@ test('tabs', () => {
   assert.equal(tabOfPath('/projects/abc'), '/projects'); assert.equal(tabOfPath('/process-map'), '/process-map'); assert.equal(tabOfPath('/'), '/'); assert.equal(tabOfPath('/admin'), null);
   assert.equal(TAB_LIST.length, 19);
 });
+import { GUEST_TABS, NAV_TREE, TAB_HREFS, isGroup } from '../lib/tabs.ts';
+import { guestApiAllowed } from '../lib/guest.ts';
+test('tab lists are built from the menu (a new menu tab appears everywhere), the admin-only tab is never offered', () => {
+  const leaves = NAV_TREE.flatMap((n) => (isGroup(n) ? n.children : [n]));
+  assert.deepEqual(TAB_LIST.map((t) => t.href), leaves.filter((l) => !l.admin).map((l) => l.href)); assert.ok(!TAB_HREFS.includes('/mail-stats') && leaves.some((l) => l.href === '/mail-stats' && l.admin));
+  assert.ok(!GUEST_TABS.some((t) => t.href === '/troubleshooting' || t.href === '/admin')); assert.equal(GUEST_TABS.length, TAB_LIST.length - 1);
+  assert.ok(new Set(leaves.map((l) => l.href)).size === leaves.length);   /* no tab twice */
+  assert.equal(TAB_LIST.find((t) => t.href === '/')!.label, 'Executive Dashboard'); assert.equal(TAB_LIST.find((t) => t.href === '/reels')!.label, 'BIM Reels');
+});
+test('general access downloads: exports only when allowed and only for the enabled tabs', () => {
+  const t = ['/projects', '/reels'];
+  assert.equal(guestApiAllowed('POST', '/api/export/projects', t), false); assert.equal(guestApiAllowed('POST', '/api/export/projects', t, false), false);
+  assert.equal(guestApiAllowed('POST', '/api/export/projects', t, true), true); assert.equal(guestApiAllowed('POST', '/api/export/reels', t, true), true);
+  assert.equal(guestApiAllowed('POST', '/api/export/workload', ['/reels'], true), false); assert.equal(guestApiAllowed('POST', '/api/export/projects', [], true), false);
+  assert.equal(guestApiAllowed('POST', '/api/export/other', t, true), false); assert.equal(guestApiAllowed('POST', '/api/tasks', t, true), false); assert.equal(guestApiAllowed('PUT', '/api/projects', t, true), false);
+  assert.equal(guestApiAllowed('GET', '/api/projects', t, true), true);
+});

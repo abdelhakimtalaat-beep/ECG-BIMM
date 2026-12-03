@@ -1,9 +1,46 @@
-// Platform tabs an Administrator can enable per read-only user. Pure; unit tested.
-export const TAB_LIST = [
-  { href: '/', label: 'Executive Dashboard' }, { href: '/org', label: 'Org Chart' }, { href: '/projects', label: 'Portfolio' }, { href: '/projects/clients', label: 'Clients' }, { href: '/projects/map', label: 'Google Map' }, { href: '/teams', label: 'Projects Workload' },
-  { href: '/tasks', label: 'Tasks' }, { href: '/vacations', label: 'Vacations' }, { href: '/reels', label: 'BIM Reels' }, { href: '/courses', label: 'Internal Courses' }, { href: '/contacts', label: 'Contacts' }, { href: '/meetings', label: 'Meetings' },
-  { href: '/process-map', label: 'BIM Process Map' }, { href: '/acc-stats', label: 'ACC Statistics' }, { href: '/proposals', label: 'Proposals' }, { href: '/email-templates', label: 'Emails Template' }, { href: '/evaluation', label: 'Evaluation' }, { href: '/wishes', label: 'Wish List' }, { href: '/troubleshooting', label: 'BIM Ticket' },
-] as const;
+// Platform tabs an Administrator can enable per read-only user. Pure (no imports, so the tests can load it); unit tested.
+// The portal menu lives HERE, in ONE place: the sidebar, the tabs of read-only users and the General access list are all built from NAV_TREE,
+// so a tab added to NAV_TREE appears everywhere automatically.
+export interface NavDef { href: string; label: string; short: string; tabLabel?: string; admin?: boolean }
+export interface NavGroupDef { id: string; label: string; short: string; children: NavDef[] }
+export const NAV_TREE: (NavDef | NavGroupDef)[] = [
+  { href: '/', label: 'Executive Dashboard', short: 'Dashboard', tabLabel: 'Executive Dashboard' },
+  { href: '/org', label: 'Department Organization Chart', short: 'Org Chart' },
+  { id: 'projects', label: 'Projects', short: 'Projects', children: [
+    { href: '/projects', label: 'Projects Portfolio', short: 'Portfolio' },
+    { href: '/projects/clients', label: 'Clients', short: 'Clients' },
+    { href: '/projects/map', label: 'Google Map', short: 'Google Map' },
+    { href: '/process-map', label: 'BIM Process Map', short: 'Process Map', tabLabel: 'BIM Process Map' },
+    { href: '/acc-stats', label: 'ACC Statistics', short: 'ACC Statistics' },
+    { href: '/teams', label: 'Projects Workload', short: 'Projects Workload' },
+    { href: '/proposals', label: 'Proposals', short: 'Proposals' },
+  ] },
+  { id: 'bimmers', label: 'BIMMers', short: 'BIMMers', children: [
+    { href: '/tasks', label: 'BIM Manager Tasks', short: 'Tasks' },
+    { href: '/vacations', label: 'Vacations', short: 'Vacations' },
+    { href: '/meetings', label: 'Meetings', short: 'Meetings' },
+    { href: '/evaluation', label: 'Evaluation', short: 'Evaluation' },
+  ] },
+  { id: 'training', label: 'Training', short: 'Training', children: [
+    { href: '/reels', label: 'Weekly BIM Reels Plan', short: 'BIM Reels', tabLabel: 'BIM Reels' },
+    { href: '/courses', label: 'Internal Courses', short: 'Internal Courses' },
+  ] },
+  { href: '/contacts', label: 'Other Departments Contacts', short: 'Contacts' },
+  { id: 'emails', label: 'Emails', short: 'Emails', children: [
+    { href: '/mail-stats', label: 'E-mail Statistics', short: 'E-mail Stats', admin: true },   /* the Administrator only: never a tab to give to anybody else */
+    { href: '/email-templates', label: 'Emails Template', short: 'Emails Template' },
+  ] },
+  { href: '/wishes', label: 'Wish List', short: 'Wish List' },
+  { href: '/troubleshooting', label: 'BIM Ticket', short: 'BIM Ticket' },
+];
+export const isGroup = (n: NavDef | NavGroupDef): n is NavGroupDef => 'children' in n;
+/** Every page of the menu, in menu order. */
+export const navLeaves = (): NavDef[] => NAV_TREE.flatMap((n) => (isGroup(n) ? n.children : [n]));
+// Built from the portal menu (lib/navTree.ts): a new tab added to the menu is available here, for restricted users and for General access, with no other change.
+export const TAB_LIST: readonly { href: string; label: string }[] = navLeaves().filter((n) => !n.admin).map((n) => ({ href: n.href, label: n.tabLabel ?? n.short }));
+/** Tabs that general access (one-time password sign-in) can never show. */
+export const GUEST_EXCLUDED: readonly string[] = ['/troubleshooting', '/admin'];
+export const GUEST_TABS = TAB_LIST.filter((t) => !GUEST_EXCLUDED.includes(t.href));
 export const TAB_HREFS: string[] = TAB_LIST.map((t) => t.href);
 type U = { role: string; allowed_tabs?: string[] | null };
 /** Only read-only (viewer) users can be limited to chosen tabs; everyone else sees every tab. `null` = all tabs. */

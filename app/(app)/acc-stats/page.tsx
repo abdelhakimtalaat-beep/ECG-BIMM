@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { BarChart3, ChevronDown, ImageDown } from 'lucide-react';
 import { ChartBox, VBar } from '@/components/charts';
 import { Empty, PageHeader, Spinner, useToast } from '@/components/ui';
-import { api, fmtDate } from '@/lib/client';
+import { api, fmtDate, guardDownload } from '@/lib/client';
 import { AccReviews, type ReviewDetail } from '@/components/AccReviews';
 
 type By = Record<string, number>;
@@ -45,7 +45,7 @@ export default function AccStatsPage() {
       const node = exportRef.current; if (!node || !p) return;
       const { toJpeg } = await import('html-to-image');
       const url = await toJpeg(node, { quality: 0.95, pixelRatio: 2, backgroundColor: '#ffffff' });
-      const a = document.createElement('a'); a.href = url; a.download = `ACC-${p.project_no ?? 'project'}-${view}-${what}-${new Date().toISOString().slice(0, 10)}.jpg`; a.click();
+      guardDownload(); const a = document.createElement('a'); a.href = url; a.download = `ACC-${p.project_no ?? 'project'}-${view}-${what}-${new Date().toISOString().slice(0, 10)}.jpg`; a.click();
     } catch (e: any) { toast(`Could not create the image: ${e?.message ?? e}`, 'err'); } finally { setCap(null); }
   };
   if (!rows) return <Spinner />;

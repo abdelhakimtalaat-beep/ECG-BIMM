@@ -23,7 +23,7 @@ body { @apply bg-slate-50 text-slate-800 antialiased; font-feature-settings: 'tn
   .td { @apply px-3 py-2 text-sm; }
 }
 .recharts-wrapper { outline: none; }
-@media print { .no-print { display: none !important; } }
+@media print { .no-print { display: none !important; } html[data-no-download] body { display: none !important; } }
 
 /* ---- dark mode refinements (palette itself is swapped through the CSS variables above) ---- */
 .dark .bg-white { background-color: rgb(var(--surface)); }

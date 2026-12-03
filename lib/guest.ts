@@ -1,7 +1,7 @@
 // General access (one-time password sign-in, read only). Pure helpers; unit tested. No imports on purpose.
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 
-export interface GuestCfg { enabled: boolean; tabs: string[]; domains: string[] }
+export interface GuestCfg { enabled: boolean; tabs: string[]; domains: string[]; downloads: boolean }   /* downloads: may a guest download files / export? Off by default */
 export const OTP_MINUTES = 10, OTP_MAX_ATTEMPTS = 5;
 
 export const normalizeEmail = (e: unknown): string | null => { const s = String(e ?? '').trim().toLowerCase(); return s.length <= 200 && /^[^\s@,;<>()"']+@[^\s@,;<>()"']+\.[^\s@,;<>()"']{2,}$/.test(s) ? s : null; };
@@ -22,9 +22,13 @@ const PREFIX_TABS: [string, string[]][] = [
   ['email-templates', ['/email-templates']], ['wishes', ['/wishes']], ['birthdays', ['/', '/org', '/contacts']], ['issues', ['/']], ['assignments', ['/projects', '/teams']],
   ['employees', ['/org', '/contacts', '/teams']], ['acc/assignees', ['/acc-stats']],
 ];
-export function guestApiAllowed(method: string | null, path: string | null, tabs: string[]): boolean {
+/** The exports a guest may use when downloads are allowed (they only read, and only for the tabs that are enabled). */
+const EXPORT_TABS: Record<string, string[]> = { projects: ['/projects', '/teams'], reels: ['/reels'], workload: ['/teams', '/projects'] };
+// A tab added to the menu (lib/navTree.ts) appears in the general-access list by itself. If that tab has its own API route, add the route here too, otherwise a guest sees the tab but its data is refused.
+export function guestApiAllowed(method: string | null, path: string | null, tabs: string[], downloads = false): boolean {
   if (!method || !path) return false; const p = path.replace(/^\/api\//, '').replace(/\/+$/, '');
   if (p === 'auth/logout') return method === 'POST';
+  if (downloads && method === 'POST') { const m = p.match(/^export\/(projects|reels|workload)$/); return !!m && EXPORT_TABS[m[1]].some((t) => tabs.includes(t)); }
   if (method !== 'GET' && method !== 'HEAD') return false;
   if (p === 'auth/me' || p === 'logo' || p === 'data') return true;
   if (!tabs.length) return false;

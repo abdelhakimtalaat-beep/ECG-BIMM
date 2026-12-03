@@ -2,48 +2,24 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { canSeeTab, firstAllowedTab, tabOfPath } from '@/lib/tabs';
+import { NAV_TREE, canSeeTab, firstAllowedTab, isGroup, tabOfPath, type NavDef } from '@/lib/tabs';
 import clsx from 'clsx';
 import { ClipboardCheck, LayoutDashboard, Network, FolderKanban, Users, CalendarDays, Settings, ListChecks, Lightbulb, Contact, Mail, FileText, Workflow, CalendarClock, Smartphone, Moon, Sun, Menu, PanelLeftClose, PanelLeftOpen, LogOut, KeyRound, Search, ChevronDown, GraduationCap, PlayCircle, Plane, BarChart3, MapPin, Building2, LifeBuoy, Inbox } from 'lucide-react';
-import { api, roleLabel } from '@/lib/client';
+import { api, roleLabel, setNoDownloads } from '@/lib/client';
 import { useApp } from './store';
 import { Field, Modal, useToast } from './ui';
 import { useInstall } from './pwa';
 import { useTheme } from './theme';
 import { BirthdayAlarm } from './BirthdayAlarm';
 
-type NavLeaf = { href: string; label: string; short: string; icon: any };
+type NavLeaf = { href: string; label: string; short: string; icon: any; admin?: boolean };
 type NavGroup = { id: string; label: string; short: string; icon: any; children: NavLeaf[] };
-const NAV: (NavLeaf | NavGroup)[] = [
-  { href: '/', label: 'Executive Dashboard', short: 'Dashboard', icon: LayoutDashboard },
-  { href: '/org', label: 'Department Organization Chart', short: 'Org Chart', icon: Network },
-  { id: 'projects', short: 'Projects', label: 'Projects', icon: FolderKanban, children: [
-    { href: '/projects', label: 'Projects Portfolio', short: 'Portfolio', icon: FolderKanban },
-    { href: '/projects/clients', label: 'Clients', short: 'Clients', icon: Building2 },
-    { href: '/projects/map', label: 'Google Map', short: 'Google Map', icon: MapPin },
-    { href: '/process-map', label: 'BIM Process Map', short: 'Process Map', icon: Workflow },
-    { href: '/acc-stats', label: 'ACC Statistics', short: 'ACC Statistics', icon: BarChart3 },
-    { href: '/teams', label: 'Projects Workload', short: 'Projects Workload', icon: Users },
-    { href: '/proposals', label: 'Proposals', short: 'Proposals', icon: FileText },
-  ] },
-  { id: 'bimmers', short: 'BIMMers', label: 'BIMMers', icon: Users, children: [
-    { href: '/tasks', label: 'BIM Manager Tasks', short: 'Tasks', icon: ListChecks },
-    { href: '/vacations', label: 'Vacations', short: 'Vacations', icon: Plane },
-    { href: '/meetings', label: 'Meetings', short: 'Meetings', icon: CalendarClock },
-    { href: '/evaluation', label: 'Evaluation', short: 'Evaluation', icon: ClipboardCheck },
-  ] },
-  { id: 'training', short: 'Training', label: 'Training', icon: GraduationCap, children: [
-    { href: '/reels', label: 'Weekly BIM Reels Plan', short: 'BIM Reels', icon: CalendarDays },
-    { href: '/courses', label: 'Internal Courses', short: 'Internal Courses', icon: PlayCircle },
-  ] },
-  { href: '/contacts', label: 'Other Departments Contacts', short: 'Contacts', icon: Contact },
-  { id: 'emails', short: 'Emails', label: 'Emails', icon: Mail, children: [
-    { href: '/mail-stats', label: 'E-mail Statistics', short: 'E-mail Stats', icon: Inbox },
-    { href: '/email-templates', label: 'Emails Template', short: 'Emails Template', icon: Mail },
-  ] },
-  { href: '/wishes', label: 'Wish List', short: 'Wish List', icon: Lightbulb },
-  { href: '/troubleshooting', label: 'BIM Ticket', short: 'BIM Ticket', icon: LifeBuoy },
-];
+/* The menu comes from lib/navTree.ts (shared with the tab lists of read-only users and General access); only the icons live here. */
+const ICONS: Record<string, any> = { '/': LayoutDashboard, '/org': Network, '/projects': FolderKanban, '/projects/clients': Building2, '/projects/map': MapPin, '/process-map': Workflow, '/acc-stats': BarChart3, '/teams': Users, '/proposals': FileText,
+  '/tasks': ListChecks, '/vacations': Plane, '/meetings': CalendarClock, '/evaluation': ClipboardCheck, '/reels': CalendarDays, '/courses': PlayCircle, '/contacts': Contact, '/mail-stats': Inbox, '/email-templates': Mail, '/wishes': Lightbulb, '/troubleshooting': LifeBuoy };
+const GROUP_ICONS: Record<string, any> = { projects: FolderKanban, bimmers: Users, training: GraduationCap, emails: Mail };
+const leafOf = (n: NavDef): NavLeaf & { admin?: boolean } => ({ href: n.href, label: n.label, short: n.short, icon: ICONS[n.href] ?? FileText, admin: n.admin });
+const NAV: (NavLeaf | NavGroup)[] = NAV_TREE.map((n) => (isGroup(n) ? { id: n.id, label: n.label, short: n.short, icon: GROUP_ICONS[n.id] ?? FolderKanban, children: n.children.map(leafOf) } : leafOf(n)));
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname(); const router = useRouter(); const { me, data: appData, setFilters } = useApp(); const toast = useToast();
@@ -53,12 +29,14 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const myPhoto = me.employee_id ? appData?.employees.find((e) => e.id === me.employee_id)?.photo_id : null;
   const entries: (NavLeaf | NavGroup)[] = [];
   for (const n of me.role === 'admin' ? [...NAV, { href: '/admin', label: 'Administration', short: 'Administration', icon: Settings } as NavLeaf] : NAV) {
-    if ('children' in n) { const kids = n.children.filter((k) => (k.href === '/mail-stats' ? me.role === 'admin' : canSeeTab(me, k.href)));   /* E-mail Statistics is for the Administrator only */ if (kids.length) entries.push({ ...n, children: kids }); }
+    if ('children' in n) { const kids = n.children.filter((k) => (k.admin ? me.role === 'admin' : canSeeTab(me, k.href)));   /* E-mail Statistics is for the Administrator only */ if (kids.length) entries.push({ ...n, children: kids }); }
     else if (canSeeTab(me, n.href)) entries.push(n);
   }
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ projects: true, training: true, bimmers: true, emails: true });
   const tab = tabOfPath(path); const blocked = tab !== null && !canSeeTab(me, tab); const first = firstAllowedTab(me);
   useEffect(() => { if (blocked && first) router.replace(first); }, [blocked, first, router]);
+  /* general access without downloads: the browser refuses every save / export, and printing the page gives a blank sheet */
+  useEffect(() => { const off = !!me.is_guest && !me.guest_downloads; setNoDownloads(off); document.documentElement.toggleAttribute('data-no-download', off); }, [me.is_guest, me.guest_downloads]);
   const active = (h: string) => (h === '/' ? path === '/' : h === '/projects' ? path === '/projects' : path.startsWith(h));
   const logout = async () => { await api('/api/auth/logout', { method: 'POST', body: {} }); router.push('/login'); };
 
