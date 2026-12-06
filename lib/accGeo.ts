@@ -1,15 +1,16 @@
 import { ApiError } from './auth';
 import { one, q } from './db';
-import { aps } from './accApi';
+import { activeHubs, apsHub } from './accApi';
+import { adminRegion, hubLabel } from './accHubs';
 import { addressKey, sameCountry, addressText, findPlusCode, geocodeQueries, hasAddress, resolveCode, validPoint, type Addr, type Pt } from './geo';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 interface AccProj { id: string; name: string; addr: Addr; pt: Pt | null }
 /** Every project of the ACC account with its address (Construction Admin API). Needs an Account Admin to have signed in. */
-export async function listAccAddresses(token: string, accountId: string): Promise<AccProj[]> {
+export async function listAccAddresses(token: string, accountId: string, region?: string): Promise<AccProj[]> {
   const out: AccProj[] = []; const acc = accountId.replace(/^b\./, '');
   for (let offset = 0, i = 0; i < 20; i++, offset += 200) {
-    const r: any = await aps(token, `/construction/admin/v1/accounts/${acc}/projects?limit=200&offset=${offset}`); const rows: any[] = r?.results ?? [];
+    const r: any = await apsHub(token, `/construction/admin/v1/accounts/${acc}/projects?limit=200&offset=${offset}`, adminRegion(region));   /* EU hub: Region EMEA */ const rows: any[] = r?.results ?? [];
     for (const p of rows) out.push({ id: String(p.id).replace(/^b\./, ''), name: String(p.name ?? ''), addr: { line1: p.addressLine1, line2: p.addressLine2, city: p.city, state: p.stateOrProvince, postal: p.postalCode, country: p.country }, pt: validPoint(p.latitude, p.longitude) });
     if (rows.length < 200) break;
   }
@@ -48,9 +49,10 @@ export interface GeoResult { total: number; located: number; unlocated: number; 
 const norm = (s: string) => s.toLowerCase().trim();
 /** Reads the address of every portal project from its ACC project and saves the pin. Unchanged addresses are skipped, so it is quick after the first run. */
 export async function refreshLocations(token: string, opts: { force?: boolean } = {}): Promise<GeoResult> {
-  const started = Date.now(); const conn = await one<{ account_id: string | null }>('select account_id from acc_connection where id=1'); if (!conn?.account_id) throw new ApiError(400, 'ACC is not connected yet');
-  let acc: AccProj[]; try { acc = await listAccAddresses(token, conn.account_id); }
-  catch (e: any) { throw new ApiError(502, `Could not read the project addresses from ACC. The account that connected ACC must be an Account Admin. ${String(e.message).slice(0, 220)}`); }
+  const started = Date.now(); const hubs = await activeHubs(); if (!hubs.length) throw new ApiError(400, 'ACC is not connected yet');
+  const acc: AccProj[] = []; const failed: string[] = [];   /* the addresses of every hub (US, EU, …); one hub failing does not stop the others */
+  for (const h of hubs) { try { acc.push(...await listAccAddresses(token, h.account_id, h.region)); } catch (e: any) { failed.push(`${hubLabel(h)}: ${String(e.message).slice(0, 160)}`); } }
+  if (failed.length === hubs.length) throw new ApiError(502, `Could not read the project addresses from ACC. The account that connected ACC must be an Account Admin. ${failed.join(' | ').slice(0, 300)}`);
   const byId = new Map(acc.map((p) => [p.id, p]));
   const rows = await q<{ id: string; name: string; project_no: string | null; country: string | null; acc_project_id: string | null; geo_key: string | null; geo_lat: number | null }>('select id,name,project_no,country,acc_project_id,geo_key,geo_lat from projects order by project_no nulls last, name');
   let checked = 0, more = false;
@@ -66,5 +68,5 @@ export async function refreshLocations(token: string, opts: { force?: boolean } 
     else await q('update projects set geo_lat=null,geo_lng=null,geo_precision=null,geo_address=$2,geo_key=$3,geo_note=$4,geo_updated=now() where id=$1', [p.id, addressText(a.addr) || null, key, r.note]);
   }
   const c = (await one<{ total: number; located: number }>('select count(*)::int as total, count(geo_lat)::int as located from projects'))!;
-  return { total: c.total, located: c.located, unlocated: c.total - c.located, checked, more, message: more ? 'Reading more addresses…' : `${c.located} of ${c.total} projects are on the map` };
+  return { total: c.total, located: c.located, unlocated: c.total - c.located, checked, more, message: (more ? 'Reading more addresses…' : `${c.located} of ${c.total} projects are on the map`) + (failed.length ? `. Not read: ${failed.join(' | ')}` : '') };
 }

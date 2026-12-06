@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { ApiError } from './auth';
 import { one, q } from './db';
 import { summarizeZip } from './accStats';
+import { dmRegion, hubLabel, pickHubs, type Hub } from './accHubs';
 
 const BASE = 'https://developer.api.autodesk.com';
 export const SCOPES = 'data:read data:write data:create account:read';
@@ -44,6 +45,11 @@ export async function aps(token: string, path: string, init: RequestInit = {}): 
   return j;
 }
 
+/** A call for a hub outside the US, with its region header. If Autodesk refuses the header (HTTP 400), the call is made once more without it (Autodesk then routes it by itself). */
+export async function apsHub(token: string, path: string, headers: Record<string, string>): Promise<any> {
+  if (!Object.keys(headers).length) return aps(token, path);
+  try { return await aps(token, path, { headers }); } catch (e: any) { if (!/ 400 /.test(String(e.message))) throw e; return aps(token, path); }
+}
 /** Raw answer of Autodesk (status + first 1500 characters), for the Diagnose button. */
 export async function apsRaw(token: string, path: string): Promise<string> {
   const r = await fetch(`${BASE}${path}`, { headers: { Authorization: `Bearer ${token}` } }); const t = await r.text(); return `HTTP ${r.status}\n${t.slice(0, 1500)}`;
@@ -54,19 +60,43 @@ export async function apsRawPost(token: string, path: string, body: unknown): Pr
 }
 export const oneTimeBody = (projectId: string) => dcBody({ description: `${REQ_NAME} one time extract ${projectId}`, scheduleInterval: 'ONE_TIME', projectId });
 // ---- account, requests, extracts
-export async function findHub(token: string): Promise<{ account_id: string; name: string }> {
-  const hubs = ((await aps(token, '/project/v1/hubs')).data ?? []) as any[];
-  const acc = hubs.filter((x) => String(x.id).startsWith('b.'));                       // ACC / BIM 360 hubs have ids that start with "b."; "a." hubs are Fusion hubs and have no Data Connector
-  const h = acc.find((x) => String(x.attributes?.extension?.type ?? '').includes('Account')) ?? acc[0];
-  if (!h) throw new ApiError(400, `Autodesk shows no ACC hub to this app${hubs.length ? ` (it only sees: ${hubs.map((x) => x.attributes?.name ?? x.id).join(', ')})` : ''}. An ACC Account Admin must add this app's Client ID in Account Admin > Custom Integrations, and your Autodesk account must be a member of the ACC account.`);
-  return { account_id: String(h.id).replace(/^b\./, ''), name: h.attributes?.name ?? '' };
+/** Every ACC hub (US, EU, …) that this Autodesk sign-in can see; the first one is the main hub. */
+export async function findHubs(token: string): Promise<Hub[]> {
+  const raw = ((await aps(token, '/project/v1/hubs')).data ?? []) as any[]; const hubs = pickHubs(raw);
+  if (!hubs.length) throw new ApiError(400, `Autodesk shows no ACC hub to this app${raw.length ? ` (it only sees: ${raw.map((x) => x.attributes?.name ?? x.id).join(', ')})` : ''}. An ACC Account Admin must add this app's Client ID in Account Admin > Custom Integrations, and your Autodesk account must be a member of the ACC account.`);
+  return hubs;
+}
+/** Remembers the hubs seen now. A new hub (for example the EU hub, once its admin adds the Client ID) is switched on automatically. */
+export async function saveHubs(hubs: Hub[]) {
+  for (const h of hubs) await q(`insert into acc_hubs(account_id,name,region,seen_at) values($1,$2,$3,now()) on conflict (account_id) do update set name=excluded.name, region=excluded.region, seen_at=now()`, [h.account_id, h.name, h.region]);
+}
+/** The hubs the portal works with, main hub first. With a token, Autodesk is asked again first, so a newly added hub appears without reconnecting. */
+export async function activeHubs(token?: string): Promise<Hub[]> {
+  if (token) { try { await saveHubs(await findHubs(token)); } catch { /* keep the hubs saved before */ } }
+  const rows = await q<Hub>(`select account_id,name,region from acc_hubs where enabled order by (account_id is distinct from (select account_id from acc_connection where id=1)), (region<>'US'), name`);
+  if (rows.length) return rows;
+  const c = await one<{ account_id: string | null; hub_name: string | null }>('select account_id,hub_name from acc_connection where id=1');
+  return c?.account_id ? [{ account_id: c.account_id, name: c.hub_name ?? '', region: 'US' }] : [];
+}
+/** The region of a hub (US when unknown). */
+export const regionOf = async (accountId: string) => (await one<{ region: string }>('select region from acc_hubs where account_id=$1', [accountId]))?.region ?? 'US';
+/** Which hub each known ACC project belongs to. */
+export const hubMap = async () => new Map((await q<{ acc_project_id: string; account_id: string }>('select acc_project_id,account_id from acc_project_hubs')).map((r) => [r.acc_project_id, r.account_id]));
+const rememberHub = async (accountId: string, ids: string[]) => { if (ids.length) await q(`insert into acc_project_hubs(acc_project_id,account_id,updated_at) select unnest($1::text[]), $2, now() on conflict (acc_project_id) do update set account_id=excluded.account_id, updated_at=now()`, [ids, accountId]); };
+/** The hub of one ACC project: from what the portal remembers, otherwise by listing the projects of every hub. Falls back to the main hub. */
+export async function accountOf(token: string, accProjectId: string): Promise<string> {
+  const id = accProjectId.replace(/^b\./, ''); const known = (await hubMap()).get(id); if (known) return known;
+  const hubs = await activeHubs(); for (const h of hubs) { try { if ((await listHubProjects(token, h.account_id, h.region)).some((p) => p.id === id)) return h.account_id; } catch { /* try the next hub */ } }
+  if (!hubs[0]) throw new ApiError(400, 'ACC is not connected yet'); return hubs[0].account_id;
 }
 const dcBody = (extra: Record<string, unknown>) => ({ isActive: true, effectiveFrom: new Date().toISOString(), serviceGroups: ['all'], sendEmail: false, ...extra });
 export interface HubProject { id: string; name: string }
 /** Projects of the ACC account that the signed-in person can see (ids without the "b." prefix). */
-export async function listHubProjects(token: string, accountId: string): Promise<HubProject[]> {
+export async function listHubProjects(token: string, accountId: string, region?: string): Promise<HubProject[]> {
+  const headers = dmRegion(region ?? await regionOf(accountId));   /* EU hub: x-ads-region EMEA */
   const out: HubProject[] = []; let url: string | null = `/project/v1/hubs/b.${accountId}/projects?page[limit]=200`;
-  for (let i = 0; url && i < 10; i++) { const r: any = await aps(token, url); for (const p of r?.data ?? []) out.push({ id: String(p.id).replace(/^b\./, ''), name: p.attributes?.name ?? '' }); url = r?.links?.next?.href ?? null; }
+  for (let i = 0; url && i < 10; i++) { const r: any = await apsHub(token, url, headers); for (const p of r?.data ?? []) out.push({ id: String(p.id).replace(/^b\./, ''), name: p.attributes?.name ?? '' }); url = r?.links?.next?.href ?? null; }
+  await rememberHub(accountId, out.map((p) => p.id));
   return out;
 }
 /** A daily request for ONE project (Project Admins may only extract their own projects). */
@@ -87,14 +117,15 @@ export async function listAllRequests(token: string, accountId: string): Promise
 export const requestsOfProject = (all: any[], projectId: string): any[] => all.filter((r) => (r?.projectId === projectId || (Array.isArray(r?.projectIdList) && r.projectIdList.includes(projectId))) && r.isActive !== false).sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));
 export interface SetupResult { created: number; skipped: { name: string; reason: string }[]; message: string }
 /** Creates (once) a daily extract request for every ACC project whose name starts with a portal project number, or that is already known. */
-export async function setupRequests(token: string, accountId: string): Promise<SetupResult> {
+export async function setupRequests(token: string): Promise<SetupResult> {
   const rows = await q<{ acc_project_id: string; project_name: string; request_id: string | null; fresh: boolean }>(`select acc_project_id, project_name, request_id, ((request_id is not null and updated_at > now() - interval '300 days') or (request_id is null and last_error like 'You are not a Project Admin%' and updated_at > now() - interval '7 days')) as fresh from acc_requests where tracked order by project_name`);
   if (!rows.length) return { created: 0, skipped: [], message: 'No project is chosen yet. Press "Request extract now" and tick the projects you want to track.' };
   const skipped: SetupResult['skipped'] = []; let created = 0; let left = 0; let quota = false; const started = Date.now(); const queue = rows.filter((r) => !r.fresh);
+  const hubOf = await hubMap(); const main = (await activeHubs())[0]?.account_id; if (!main) return { created: 0, skipped: [], message: 'ACC is not connected yet' };
   const work = async () => {
     for (let r = queue.shift(); r; r = queue.shift()) {
       if (quota || Date.now() - started > 42000) { left++; continue; }   /* stay inside the server time limit; press Set up projects again for the rest */
-      try { const id = await ensureProjectRequest(token, accountId, { id: r.acc_project_id, name: r.project_name }); if (!r.request_id) created++; await q(`update acc_requests set request_id=$2, last_status='ready', last_error=null, updated_at=now() where acc_project_id=$1`, [r.acc_project_id, id]); }
+      try { const id = await ensureProjectRequest(token, hubOf.get(r.acc_project_id) ?? main, { id: r.acc_project_id, name: r.project_name }); if (!r.request_id) created++; await q(`update acc_requests set request_id=$2, last_status='ready', last_error=null, updated_at=now() where acc_project_id=$1`, [r.acc_project_id, id]); }
       catch (e: any) { if (/ 429 /.test(String(e.message))) { quota = true; left++; continue; }   /* Autodesk's daily limit: keep what is saved, try again tomorrow */
         const reason = /403|access level|Forbidden/i.test(String(e.message)) ? 'You are not a Project Admin of this project' : String(e.message).slice(0, 200); skipped.push({ name: r.project_name, reason }); await q(`update acc_requests set last_status='error', last_error=$2, updated_at=now() where acc_project_id=$1`, [r.acc_project_id, reason]); }
     }
@@ -110,18 +141,20 @@ const accInfo = (reqs: any[]): { acc: 'daily' | 'once' | null; accDate: string |
   return { acc: daily ? 'daily' : 'once', accDate: d ? d.slice(0, 10) : null };
 };
 /** Every ACC project the signed-in person can see, with what the portal knows about it (for the project picker). */
-export async function pickerProjects(token: string, accountId: string) {
-  const hub = await listHubProjects(token, accountId); const nos = (await q<{ project_no: string }>(`select distinct project_no from projects where project_no is not null and project_no<>''`)).map((r) => r.project_no.toLowerCase());
-  let allReq: any[] = []; try { allReq = await listAllRequests(token, accountId); } catch { /* listing not allowed */ }
+export async function pickerProjects(token: string) {
+  const hubs = await activeHubs(token); const hub: (HubProject & { hub: string; account_id: string })[] = []; let allReq: any[] = [];
+  for (const h of hubs) { try { hub.push(...(await listHubProjects(token, h.account_id, h.region)).map((p) => ({ ...p, hub: hubLabel(h), account_id: h.account_id }))); } catch { continue; } try { allReq.push(...await listAllRequests(token, h.account_id)); } catch { /* listing not allowed */ } }
+  const nos = (await q<{ project_no: string }>(`select distinct project_no from projects where project_no is not null and project_no<>''`)).map((r) => r.project_no.toLowerCase());
   const st = new Map((await q<any>('select acc_project_id,tracked,request_id,once_request_id,last_status,last_error from acc_requests')).map((r: any) => [r.acc_project_id, r]));
-  return hub.map((p) => { const l = p.name.toLowerCase(); const r: any = st.get(p.id); return { id: p.id, name: p.name, matches: nos.some((n) => l === n || l.startsWith(n + '-') || l.startsWith(n + ' ')), tracked: !!r?.tracked, daily: !!r?.request_id, requested: !!r?.once_request_id, error: r?.last_status === 'error' ? (r.last_error ?? 'error') : null, ...accInfo(requestsOfProject(allReq, p.id)) }; }).sort((x, y) => x.name.localeCompare(y.name));
+  return hub.map((p) => { const l = p.name.toLowerCase(); const r: any = st.get(p.id); return { id: p.id, name: p.name, hub: p.hub, account_id: p.account_id, matches: nos.some((n) => l === n || l.startsWith(n + '-') || l.startsWith(n + ' ')), tracked: !!r?.tracked, daily: !!r?.request_id, requested: !!r?.once_request_id, error: r?.last_status === 'error' ? (r.last_error ?? 'error') : null, ...accInfo(requestsOfProject(allReq, p.id)) }; }).sort((x, y) => x.name.localeCompare(y.name));
 }
 /** Asks Autodesk for a fresh one-time extract of every set-up project. */
-export async function requestNow(token: string, accountId: string): Promise<{ n: number; error?: string }> {
+export async function requestNow(token: string): Promise<{ n: number; error?: string }> {
   const rows = await q<{ acc_project_id: string; project_name: string }>(`select acc_project_id,project_name from acc_requests where tracked and (once_request_id is null or last_status='imported') order by (once_request_id is null) desc, project_name`); let n = 0; let error: string | undefined;
+  const hubOf = await hubMap(); const main = (await activeHubs())[0]?.account_id; if (!main) return { n: 0, error: 'ACC is not connected yet' };
   for (const r of rows) {
     try {
-      const made = await aps(token, `/data-connector/v1/accounts/${accountId}/requests`, { method: 'POST', body: JSON.stringify(oneTimeBody(r.acc_project_id)) });
+      const made = await aps(token, `/data-connector/v1/accounts/${hubOf.get(r.acc_project_id) ?? main}/requests`, { method: 'POST', body: JSON.stringify(oneTimeBody(r.acc_project_id)) });
       if (made?.id) await q(`update acc_requests set once_request_id=$2, last_status='requested', last_error=null, updated_at=now() where acc_project_id=$1`, [r.acc_project_id, made.id]); n++;
     } catch (e: any) { const quota = / 429 /.test(String(e.message)); error = error ?? `${r.project_name}: ${String(e.message).slice(0, 300)}`;
       await q(`update acc_requests set last_status='error', last_error=$2, updated_at=now() where acc_project_id=$1`, [r.acc_project_id, quota ? "Autodesk's daily request limit for your user was reached - try again tomorrow" : String(e.message).slice(0, 200)]);
@@ -156,25 +189,41 @@ export async function detectExtracted(token: string, accountId: string, all?: an
   try { names = new Map((await listHubProjects(token, accountId)).map((p) => [p.id, p.name])); } catch { /* names are optional */ }
   return extractedProjects(reqs, names);
 }
+/** The projects with extraction data in EVERY hub, each with its hub. A hub that cannot be read is reported in `problems`; the others still work. */
+export async function detectAllHubs(token: string) {
+  const projects: (ReturnType<typeof extractedProjects>[number] & { hub: string; account_id: string })[] = []; const problems: string[] = [];
+  for (const h of await activeHubs(token)) {
+    try { const all = await listAllRequests(token, h.account_id); await rememberHub(h.account_id, [...new Set(all.flatMap((r) => [r?.projectId, ...(Array.isArray(r?.projectIdList) ? r.projectIdList : [])]).filter(Boolean))] as string[]);
+      projects.push(...(await detectExtracted(token, h.account_id, all)).map((p) => ({ ...p, hub: hubLabel(h), account_id: h.account_id }))); }
+    catch (e: any) { problems.push(`${hubLabel(h)}: ${String(e.message).slice(0, 200)}`); }
+  }
+  return { projects: projects.sort((a, b) => b.date.localeCompare(a.date) || a.name.localeCompare(b.name)), problems };
+}
 /** Adds every project with extraction data to the tracked projects, so the daily import picks them up automatically. */
 async function trackExtracted(token: string, accountId: string, all: any[]) {
-  for (const p of await detectExtracted(token, accountId, all)) await q(`insert into acc_requests(acc_project_id,project_name,last_status,tracked,updated_at) values($1,$2,'selected',true,now()) on conflict (acc_project_id) do update set tracked=true, project_name=case when acc_requests.project_name is null or acc_requests.project_name = '' then excluded.project_name else acc_requests.project_name end`, [p.id, p.name]);
+  const found = await detectExtracted(token, accountId, all); await rememberHub(accountId, found.map((p) => p.id));
+  for (const p of found) await q(`insert into acc_requests(acc_project_id,project_name,last_status,tracked,updated_at) values($1,$2,'selected',true,now()) on conflict (acc_project_id) do update set tracked=true, project_name=case when acc_requests.project_name is null or acc_requests.project_name = '' then excluded.project_name else acc_requests.project_name end`, [p.id, p.name]);
 }
-export async function syncNow(opts: { detect?: boolean; projects?: { id: string; name: string }[] } = {}): Promise<SyncResult> {
-  const started = Date.now(); const token = await accessToken(); const conn = await one<any>('select * from acc_connection where id=1'); const accountId = conn.account_id as string;
-  let allReq: any[] = []; try { allReq = await listAllRequests(token, accountId); } catch { /* listing not allowed: the portal's own requests are still read */ }
-  if (opts.detect) await trackExtracted(token, accountId, allReq);
-  for (const x of opts.projects ?? []) await q(`insert into acc_requests(acc_project_id,project_name,last_status,tracked,updated_at) values($1,$2,'selected',true,now()) on conflict (acc_project_id) do update set tracked=true, project_name=excluded.project_name`, [x.id, x.name]);
+export async function syncNow(opts: { detect?: boolean; projects?: { id: string; name: string; account_id?: string }[] } = {}): Promise<SyncResult> {
+  const started = Date.now(); const token = await accessToken();
+  const hubs = await activeHubs(opts.detect ? token : undefined); const main = hubs[0]?.account_id; if (!main) throw new ApiError(400, 'ACC is not connected yet');   /* the daily run and "Import now" also look for new hubs */
+  const reqsOf = new Map<string, any[]>(); const hubNotes: string[] = [];
+  for (const h of hubs) {
+    let all: any[] = []; try { all = await listAllRequests(token, h.account_id); } catch (e: any) { if (hubs.length > 1) hubNotes.push(`${hubLabel(h)}: the extract requests could not be read (${String(e.message).slice(0, 120)})`); /* listing not allowed: the portal's own requests are still read */ }
+    reqsOf.set(h.account_id, all); if (opts.detect) await trackExtracted(token, h.account_id, all);
+  }
+  for (const x of opts.projects ?? []) { await q(`insert into acc_requests(acc_project_id,project_name,last_status,tracked,updated_at) values($1,$2,'selected',true,now()) on conflict (acc_project_id) do update set tracked=true, project_name=excluded.project_name`, [x.id, x.name]); if (x.account_id && hubs.some((h) => h.account_id === x.account_id)) await rememberHub(x.account_id, [x.id]); }
+  const hubOf = await hubMap();
   const ids = (opts.projects ?? []).map((x) => x.id);
   const rows = await q<any>(ids.length ? `select * from acc_requests where tracked and acc_project_id = any($1::text[]) order by project_name` : `select * from acc_requests where tracked order by (last_status='imported'), updated_at, project_name`, ids.length ? [ids] : []);
   if (!rows.length) { const m = 'No project with extraction data was found. In ACC, a Project Admin must schedule (or run) a Data Connector extract for the project.'; await q(`update acc_connection set last_status='waiting', last_error=$1, last_sync_at=now() where id=1`, [m]); return { status: 'waiting', message: m }; }
-  let imported = 0, upToDate = 0, waiting = 0; const problems: string[] = []; const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+  let imported = 0, upToDate = 0, waiting = 0; const problems: string[] = [...hubNotes]; const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
   const queue = [...rows]; let more = false;
   const work = async () => {
   for (let r = queue.shift(); r; r = queue.shift()) {
     if (Date.now() - started > 45000) { more = true; break; }
     try {
-      let jobs: any[] = []; const seen: string[] = []; const reqs = requestsOfProject(allReq, r.acc_project_id);
+      const accountId = hubOf.get(r.acc_project_id) ?? main; let jobs: any[] = []; const seen: string[] = []; const reqs = requestsOfProject(reqsOf.get(accountId) ?? [], r.acc_project_id);
       const ids = [...new Set([...reqs.map((x) => x.id), r.once_request_id, r.request_id].filter(Boolean))].slice(0, 8);
       for (const rid of ids) {
         const jl = await aps(token, `/data-connector/v1/accounts/${accountId}/requests/${rid}/jobs?limit=5&sort=desc`); const all = (jl?.results ?? jl?.data ?? []) as any[];

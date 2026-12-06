@@ -1,6 +1,7 @@
 import { ApiError } from './auth';
 import { one, q } from './db';
-import { aps, listHubProjects, seal, tokenCall, unseal } from './accApi';
+import { accountOf, activeHubs, apsHub, listHubProjects, regionOf, seal, tokenCall, unseal } from './accApi';
+import { dmRegion } from './accHubs';
 
 const bId = (id: string) => 'b.' + String(id).replace(/^b\./, '');
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -25,11 +26,12 @@ export async function viewerToken(): Promise<{ token: string; expires_in: number
 
 export interface ModelRow { id: string; name: string; project_no: string | null; acc_project_id: string | null; acc_model_item_id: string | null; acc_model_name: string | null }
 export const modelRow = (id: string) => one<ModelRow>('select id,name,project_no,acc_project_id,acc_model_item_id,acc_model_name from projects where id=$1', [id]);
-export const hubId = async () => { const c = await one<{ account_id: string | null }>('select account_id from acc_connection where id=1'); if (!c?.account_id) throw new ApiError(400, 'ACC is not connected yet'); return bId(c.account_id); };
+/** The hub (US, EU, …) of an ACC project and the region header its Data Management calls need. */
+const hubOfProject = async (token: string, accProjectId: string) => { const acct = await accountOf(token, accProjectId); return { hub: bId(acct), headers: dmRegion(await regionOf(acct)) }; };
 
 /** The newest version of the chosen model file: its name, version number and the URN the viewer loads. */
 export async function latestVersion(token: string, accProjectId: string, itemId: string) {
-  const tip = await aps(token, `/data/v1/projects/${bId(accProjectId)}/items/${encodeURIComponent(itemId)}/tip`);
+  const { headers } = await hubOfProject(token, accProjectId); const tip = await apsHub(token, `/data/v1/projects/${bId(accProjectId)}/items/${encodeURIComponent(itemId)}/tip`, headers);
   const d = tip?.data; if (!d?.id) throw new ApiError(404, 'The model file was not found in ACC (was it moved or deleted?)');
   const urn: string = d.relationships?.derivatives?.data?.id ?? Buffer.from(d.id).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
   return { urn, name: String(d.attributes?.displayName ?? d.attributes?.name ?? ''), version: d.attributes?.versionNumber ?? null, modified: d.attributes?.lastModifiedTime ?? null };
@@ -38,9 +40,9 @@ export async function latestVersion(token: string, accProjectId: string, itemId:
 const MODEL_EXT = /\.(rvt|nwd|nwc|ifc|dwg|dxf|rcp|skp|3dm|fbx|obj|step|stp|ipt|iam|dgn|dwf|dwfx|nwf)$/i;
 /** Folders and 3D-capable files of an ACC project folder (no folder = the top folders). */
 export async function browse(token: string, accProjectId: string, folderId?: string) {
-  const pid = bId(accProjectId);
-  if (!folderId) { const r = await aps(token, `/project/v1/hubs/${await hubId()}/projects/${pid}/topFolders`); return { folders: ((r?.data ?? []) as any[]).map((f) => ({ id: f.id as string, name: String(f.attributes?.displayName ?? f.attributes?.name ?? f.id) })), items: [] as { id: string; name: string; modified: string | null }[] }; }
-  const r = await aps(token, `/data/v1/projects/${pid}/folders/${encodeURIComponent(folderId)}/contents?page[limit]=200`); const all = (r?.data ?? []) as any[];
+  const pid = bId(accProjectId); const { hub, headers } = await hubOfProject(token, accProjectId);
+  if (!folderId) { const r = await apsHub(token, `/project/v1/hubs/${hub}/projects/${pid}/topFolders`, headers); return { folders: ((r?.data ?? []) as any[]).map((f) => ({ id: f.id as string, name: String(f.attributes?.displayName ?? f.attributes?.name ?? f.id) })), items: [] as { id: string; name: string; modified: string | null }[] }; }
+  const r = await apsHub(token, `/data/v1/projects/${pid}/folders/${encodeURIComponent(folderId)}/contents?page[limit]=200`, headers); const all = (r?.data ?? []) as any[];
   const name = (x: any) => String(x.attributes?.displayName ?? x.attributes?.name ?? x.id);
   return {
     folders: all.filter((x) => x.type === 'folders').map((x) => ({ id: x.id as string, name: name(x) })).sort((a, b) => a.name.localeCompare(b.name)),
@@ -51,7 +53,7 @@ export async function browse(token: string, accProjectId: string, folderId?: str
 /** Links the portal project to its ACC project when that has not happened yet: the ACC project name starts with the portal project number. */
 export async function ensureLinked(token: string, p: ModelRow): Promise<string | null> {
   if (p.acc_project_id) return p.acc_project_id; const no = (p.project_no ?? '').trim().toLowerCase(); if (!no) return null;
-  const c = await one<{ account_id: string | null }>('select account_id from acc_connection where id=1'); if (!c?.account_id) return null;
-  let hit: { id: string; name: string } | undefined; try { const hub = await listHubProjects(token, c.account_id); const m = hub.filter((h) => { const l = h.name.toLowerCase(); return l === no || l.startsWith(no + '-') || l.startsWith(no + ' '); }); hit = m.length === 1 ? m[0] : undefined; } catch { return null; }
+  const hubs = await activeHubs(); if (!hubs.length) return null;
+  let hit: { id: string; name: string } | undefined; try { const hub = (await Promise.all(hubs.map((h) => listHubProjects(token, h.account_id, h.region).catch(() => [])))).flat(); const m = hub.filter((h) => { const l = h.name.toLowerCase(); return l === no || l.startsWith(no + '-') || l.startsWith(no + ' '); }); hit = m.length === 1 ? m[0] : undefined; } catch { return null; }
   if (!hit) return null; const id = hit.id.replace(/^b\./, ''); await q('update projects set acc_project_id=$2 where id=$1 and acc_project_id is null', [p.id, id]); p.acc_project_id = id; return id;
 }

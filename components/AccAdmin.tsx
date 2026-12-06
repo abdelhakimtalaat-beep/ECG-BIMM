@@ -4,8 +4,9 @@ import { Badge, Confirm, Modal, Spinner, useToast } from './ui';
 import { api, fmtDateTime } from '@/lib/client';
 import { summarize } from '@/lib/accSummary';
 import { readExtractZip } from '@/lib/accZipBrowser';
+import { hubLabel } from '@/lib/accHubs';
 
-interface St { configured: boolean; connected: boolean; connection: { hub_name: string | null; connected_by: string | null; connected_at: string | null; last_sync_at: string | null; last_status: string | null; last_error: string | null } | null; projects: { acc_project_id: string; name: string; synced_at: string; portal_project_id: string | null }[]; requests?: { acc_project_id: string; project_name: string; last_status: string | null; last_error: string | null; request_id?: string | null; once_request_id?: string | null }[] }
+interface St { hubs?: { account_id: string; name: string; region: string; enabled: boolean; seen_at: string }[]; configured: boolean; connected: boolean; connection: { hub_name: string | null; connected_by: string | null; connected_at: string | null; last_sync_at: string | null; last_status: string | null; last_error: string | null } | null; projects: { acc_project_id: string; name: string; synced_at: string; portal_project_id: string | null }[]; requests?: { acc_project_id: string; project_name: string; last_status: string | null; last_error: string | null; request_id?: string | null; once_request_id?: string | null }[] }
 
 /** Administration > ACC: connect the Autodesk account once; the portal then imports the Data Connector extract every day. */
 export function AccAdmin() {
@@ -33,7 +34,9 @@ export function AccAdmin() {
       <p className="text-sm text-slate-600">Reads the project statistics (issues, reviews, clash tests) from Autodesk Construction Cloud. A Project Admin schedules a daily Data Connector extract in ACC; the portal finds every project that has extraction data and imports the newest finished extract automatically every day at 08:00 (Cairo time). Only totals are stored per project, per role and per assignee (assignee names as shown in ACC); no e-mail addresses.</p>
       {!s.configured && <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Not set up yet: add <b>APS_CLIENT_ID</b>, <b>APS_CLIENT_SECRET</b> and <b>CRON_SECRET</b> in the Vercel project settings (Environment Variables), then redeploy. The callback address to register in the Autodesk app is <code>{typeof location !== 'undefined' ? `${location.origin}/api/acc/callback` : ''}</code></div>}
       <div className="card space-y-2 p-4 text-sm">
-        <div className="flex flex-wrap items-center gap-2"><b>Status:</b> {s.connected ? <Badge tone="green">Connected</Badge> : <Badge tone="gray">Not connected</Badge>}{c?.last_status === 'reconnect' && <Badge tone="red">Sign in again</Badge>}{c?.hub_name && <span className="text-slate-600">Hub: {c.hub_name}</span>}</div>
+        <div className="flex flex-wrap items-center gap-2"><b>Status:</b> {s.connected ? <Badge tone="green">Connected</Badge> : <Badge tone="gray">Not connected</Badge>}{c?.last_status === 'reconnect' && <Badge tone="red">Sign in again</Badge>}{!s.hubs?.length && c?.hub_name && <span className="text-slate-600">Hub: {c.hub_name}</span>}</div>
+        {!!s.hubs?.length && <div className="flex flex-wrap items-center gap-2"><b>{s.hubs.length > 1 ? `Hubs (${s.hubs.length}):` : 'Hub:'}</b>{s.hubs.map((h, i) => <span key={h.account_id} className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-700" title={`Region ${h.region} · last seen ${fmtDateTime(new Date(h.seen_at))}`}>{hubLabel(h)}{i === 0 && s.hubs!.length > 1 && <span className="text-slate-400">· main</span>}{!h.enabled && <span className="text-red-600">· off</span>}</span>)}
+          <span className="text-xs text-slate-500">A new hub (for example the EU hub) appears here by itself once its Account Admin adds the portal's Client ID; press “Show extracted projects” or “Diagnose” to look again.</span></div>}
         {c?.connected_at && <p className="text-slate-600">Connected by {c.connected_by} on {fmtDateTime(new Date(c.connected_at))}</p>}
         {c?.last_sync_at && <p className="text-slate-600">Last check: {fmtDateTime(new Date(c.last_sync_at))} — {c.last_status}</p>}
         {c?.last_error && <p className="text-red-600">{c.last_error}</p>}
@@ -60,17 +63,17 @@ export function AccAdmin() {
     </div>);
 }
 
-interface ExRow { id: string; name: string; daily: boolean; date: string; requests: number; matches: boolean; imported: boolean }
+interface ExRow { id: string; name: string; hub?: string; account_id?: string; daily: boolean; date: string; requests: number; matches: boolean; imported: boolean }
 /** Lists the ACC projects that have extraction data; the ticked ones are imported now (and from then on every day). */
 function Picker({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
-  const toast = useToast(); const [rows, setRows] = useState<ExRow[] | null>(null); const [sel, setSel] = useState<Set<string>>(new Set()); const [qs, setQs] = useState(''); const [busy, setBusy] = useState(false);
-  useEffect(() => { api<{ projects: ExRow[] }>('/api/acc/extracted').then((r) => { setRows(r.projects); setSel(new Set(r.projects.map((p) => p.id))); }).catch((e) => { toast(e.message, 'err'); onClose(); }); /* eslint-disable-next-line */ }, []);
-  const shown = (rows ?? []).filter((p) => p.name.toLowerCase().includes(qs.trim().toLowerCase()));
+  const toast = useToast(); const [rows, setRows] = useState<ExRow[] | null>(null); const [problems, setProblems] = useState<string[]>([]); const [sel, setSel] = useState<Set<string>>(new Set()); const [qs, setQs] = useState(''); const [busy, setBusy] = useState(false);
+  useEffect(() => { api<{ projects: ExRow[]; problems?: string[] }>('/api/acc/extracted').then((r) => { setRows(r.projects); setProblems(r.problems ?? []); setSel(new Set(r.projects.map((p) => p.id))); }).catch((e) => { toast(e.message, 'err'); onClose(); }); /* eslint-disable-next-line */ }, []);
+  const shown = (rows ?? []).filter((p) => `${p.name} ${p.hub ?? ''}`.toLowerCase().includes(qs.trim().toLowerCase())); const multiHub = new Set((rows ?? []).map((p) => p.hub)).size > 1;
   const toggle = (id: string) => setSel((x) => { const n = new Set(x); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const old = (d: string) => !!d && Date.now() - Date.parse(d) > 3 * 86400000;
   const go = async () => {
     setBusy(true);
-    try { const projects = (rows ?? []).filter((p) => sel.has(p.id)).map((p) => ({ id: p.id, name: p.name })); let r: { message: string; more?: boolean } = { message: '' };
+    try { const projects = (rows ?? []).filter((p) => sel.has(p.id)).map((p) => ({ id: p.id, name: p.name, account_id: p.account_id })); let r: { message: string; more?: boolean } = { message: '' };
       for (let i = 0; i < 8; i++) { r = await api<{ message: string; more?: boolean }>('/api/acc/sync', { body: { projects } }); if (!r.more) break; }
       toast(r.message); onDone(); onClose(); }
     catch (e: any) { toast(e.message, 'err'); } finally { setBusy(false); }
@@ -78,6 +81,7 @@ function Picker({ onClose, onDone }: { onClose: () => void; onDone: () => void }
   return (
     <Modal open onClose={onClose} wide title="ACC projects with extraction data" footer={<><span className="mr-auto self-center text-sm text-slate-600">{sel.size} of {rows?.length ?? 0} selected</span><button className="btn-secondary" onClick={onClose}>Close</button><button className="btn-primary" disabled={busy || !sel.size} onClick={go}>{busy ? 'Importing…' : `Import ${sel.size} project(s)`}</button></>}>
       {!rows ? <Spinner /> : <div className="space-y-3">
+        {!!problems.length && <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"><b>A hub could not be read:</b><ul className="mt-1 list-disc pl-5">{problems.map((x) => <li key={x}>{x}</li>)}</ul><p className="mt-1 text-xs">Check that the hub's Account Admin added the portal's Client ID (Account Admin &gt; Custom Integrations) and that the account that connected ACC is a member of that hub.</p></div>}
         <p className="text-sm text-slate-600">These ACC projects have extraction data (an extract that Autodesk has run). Tick the ones to import now. Every day at 08:00 (Cairo time) the portal also finds and imports all of them by itself.</p>
         <div className="flex flex-wrap items-center gap-2"><input className="input w-64" placeholder="Search…" value={qs} onChange={(e) => setQs(e.target.value)} />
           <button className="btn-ghost btn-sm" onClick={() => setSel((x) => new Set([...x, ...shown.map((p) => p.id)]))}>Select shown</button>
@@ -86,7 +90,7 @@ function Picker({ onClose, onDone }: { onClose: () => void; onDone: () => void }
         <ul className="max-h-[50vh] divide-y divide-slate-100 overflow-auto rounded-lg border border-slate-200 text-sm">
           {shown.map((p) => <li key={p.id}><label className="flex cursor-pointer items-start gap-3 px-3 py-2 hover:bg-slate-50"><input type="checkbox" className="mt-1 h-4 w-4" checked={sel.has(p.id)} onChange={() => toggle(p.id)} />
             <span className="flex-1"><span className="block">{p.name}</span><span className="block text-xs text-slate-500">Last extract: {p.date || '—'}{old(p.date) ? ' (old)' : ''}</span></span>
-            <span className="flex shrink-0 gap-1">{p.matches && <Badge tone="blue">In portal</Badge>}{p.daily ? <Badge tone="green">Daily extract</Badge> : <Badge tone="amber">One-time extract</Badge>}{p.imported && <Badge tone="gray">Imported</Badge>}</span></label></li>)}
+            <span className="flex shrink-0 gap-1">{multiHub && p.hub && <Badge tone="gray">{p.hub}</Badge>}{p.matches && <Badge tone="blue">In portal</Badge>}{p.daily ? <Badge tone="green">Daily extract</Badge> : <Badge tone="amber">One-time extract</Badge>}{p.imported && <Badge tone="gray">Imported</Badge>}</span></label></li>)}
           {!shown.length && <li className="px-3 py-4 text-slate-500">{rows.length ? 'No project matches.' : 'No project with extraction data was found. In ACC, a Project Admin must schedule or run a Data Connector extract.'}</li>}
         </ul></div>}
     </Modal>);
