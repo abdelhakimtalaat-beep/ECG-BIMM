@@ -27,3 +27,6 @@ export const adminRegion = (region: string | null | undefined): Record<string, s
 /** A short label for a hub in lists: its name, plus the region when it is not the US. */
 export const hubLabel = (h: Pick<Hub, 'name' | 'region'>) => normRegion(h.region) === 'US' ? h.name : `${h.name} (${normRegion(h.region) === 'EMEA' ? 'EU' : normRegion(h.region)})`;
 
+
+/** True when Autodesk says the stored refresh token itself is no longer valid (only then is "Sign in again" shown). Network errors and Autodesk outages are not. */
+export const isDeadToken = (msg: string) => /invalid|expired|revoked|invalid_grant/i.test(msg) && !/timeout|aborted|fetch failed|ECONN|\b5\d\d\b/i.test(msg);

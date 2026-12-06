@@ -19,3 +19,10 @@ test('regions', () => {
   assert.deepEqual(adminRegion('US'), {}); assert.deepEqual(adminRegion('emea'), { Region: 'EMEA' });
   assert.equal(hubLabel({ name: 'ECG', region: 'US' }), 'ECG'); assert.equal(hubLabel({ name: 'ECG Europe', region: 'EMEA' }), 'ECG Europe (EU)'); assert.equal(hubLabel({ name: 'ECG AU', region: 'AUS' }), 'ECG AU (AUS)');
 });
+test('isDeadToken: only a refused refresh token asks the admin to sign in again', async () => {
+  const { isDeadToken } = await import('../lib/accHubs.ts');
+  assert.equal(isDeadToken('Autodesk sign-in failed: The refresh token is invalid or expired.'), true);
+  assert.equal(isDeadToken('Autodesk sign-in failed: invalid_grant'), true);
+  assert.equal(isDeadToken('The operation was aborted due to timeout'), false); assert.equal(isDeadToken('fetch failed'), false);
+  assert.equal(isDeadToken('Autodesk sign-in failed: 503'), false); assert.equal(isDeadToken('Autodesk sign-in failed: 500 invalid response'), false);
+});

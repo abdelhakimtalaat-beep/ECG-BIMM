@@ -2,9 +2,9 @@
 // the refresh token is kept encrypted in the database. Secrets only come from environment variables (APS_CLIENT_ID, APS_CLIENT_SECRET).
 import crypto from 'node:crypto';
 import { ApiError } from './auth';
-import { one, q } from './db';
+import { one, q, tx } from './db';
 import { summarizeZip } from './accStats';
-import { dmRegion, hubLabel, pickHubs, type Hub } from './accHubs';
+import { dmRegion, hubLabel, isDeadToken, pickHubs, type Hub } from './accHubs';
 
 const BASE = 'https://developer.api.autodesk.com';
 export const SCOPES = 'data:read data:write data:create account:read';
@@ -23,21 +23,39 @@ export function unseal(s: string): string { const [iv, tag, enc] = s.split('.').
 const basic = () => { const c = need(); return 'Basic ' + Buffer.from(`${c.id}:${c.secret}`).toString('base64'); };
 export const authorizeUrl = (redirect: string, state: string) => `${BASE}/authentication/v2/authorize?${new URLSearchParams({ response_type: 'code', client_id: need().id, redirect_uri: redirect, scope: AUTH_SCOPES, state })}`;
 export async function tokenCall(body: Record<string, string>): Promise<{ access_token: string; refresh_token?: string; expires_in?: number }> {
-  const r = await fetch(`${BASE}/authentication/v2/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json', Authorization: basic() }, body: new URLSearchParams(body) });
+  const r = await fetch(`${BASE}/authentication/v2/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json', Authorization: basic() }, body: new URLSearchParams(body), signal: AbortSignal.timeout(20000) });
   const t: any = await r.json().catch(() => ({}));
   if (!r.ok || !t.access_token) throw new ApiError(502, `Autodesk sign-in failed: ${t.developerMessage || t.error_description || t.error || r.status}`);
   return t;
 }
 export const exchangeCode = (code: string, redirect: string) => tokenCall({ grant_type: 'authorization_code', code, redirect_uri: redirect });
-/** A fresh access token from the stored refresh token (Autodesk rotates the refresh token, so the new one is saved). */
-export async function accessToken(): Promise<string> {
-  const row = await one<{ refresh_token: string | null }>('select refresh_token from acc_connection where id=1');
-  if (!row?.refresh_token) throw new ApiError(400, 'ACC is not connected yet');
-  let t; try { t = await tokenCall({ grant_type: 'refresh_token', refresh_token: unseal(row.refresh_token), scope: SCOPES }); }
-  catch (e: any) { await q(`update acc_connection set last_status='reconnect', last_error=$1 where id=1`, [String(e.message).slice(0, 300)]); throw new ApiError(400, 'The ACC connection expired. An administrator must press "Connect ACC" again. ' + e.message); }
-  if (t.refresh_token) await q('update acc_connection set refresh_token=$1 where id=1', [seal(t.refresh_token)]);
-  return t.access_token;
+const memo = new Map<string, { token: string; exp: number; conn: string }>();
+/**
+ * An access token for `scope` from the stored refresh token. Autodesk refresh tokens can be used only ONCE (each refresh returns a new one),
+ * so two refreshes at the same moment (for example the 3D viewer and an import) used to break each other. Now the database row is locked
+ * during the refresh, so every server copy refreshes one after the other with the newest refresh token. Each copy also reuses a token until 2 minutes before it expires.
+ */
+export async function scopedToken(scope: string): Promise<{ token: string; expires_in: number }> {
+  const now = await one<{ on: boolean; conn: string | null }>('select refresh_token is not null as on, connected_at::text as conn from acc_connection where id=1');
+  if (!now?.on) throw new ApiError(400, 'ACC is not connected yet');
+  const m = memo.get(scope); if (m && m.conn === (now.conn ?? '') && m.exp - Date.now() > 120_000) return { token: m.token, expires_in: Math.floor((m.exp - Date.now()) / 1000) };   /* a reconnect (new connected_at) ends the reuse at once */
+  const r = await tx(async (c) => {
+    const row = (await c.query('select refresh_token, last_status, connected_at::text as conn from acc_connection where id=1 for update')).rows[0];   /* waits while another copy is refreshing */
+    if (!row?.refresh_token) throw new ApiError(400, 'ACC is not connected yet');
+    let t; try { t = await tokenCall({ grant_type: 'refresh_token', refresh_token: unseal(row.refresh_token), scope }); } catch (e: any) { return { error: String(e?.message ?? e) }; }
+    if (t.refresh_token) await c.query('update acc_connection set refresh_token=$1 where id=1', [seal(t.refresh_token)]);
+    if (row.last_status === 'reconnect') await c.query(`update acc_connection set last_status='connected', last_error=null where id=1`);   /* it works again: clear the "Sign in again" badge */
+    const life = Number(t.expires_in) > 0 ? Number(t.expires_in) : 3600; memo.set(scope, { token: t.access_token, exp: Date.now() + life * 1000, conn: row.conn ?? '' });
+    return { token: t.access_token, expires_in: life };
+  });
+  if ('error' in r) {
+    if (isDeadToken(r.error)) { await q(`update acc_connection set last_status='reconnect', last_error=$1 where id=1`, [r.error.slice(0, 300)]); throw new ApiError(400, 'The ACC connection expired. An administrator must press "Reconnect ACC" (Administration > ACC). ' + r.error); }
+    throw new ApiError(502, r.error);   /* Autodesk unreachable or busy: try again later, the sign-in is kept */
+  }
+  return r as { token: string; expires_in: number };
 }
+/** An access token for reading and writing ACC data. */
+export const accessToken = async (): Promise<string> => (await scopedToken(SCOPES)).token;
 export async function aps(token: string, path: string, init: RequestInit = {}): Promise<any> {
   const r = await fetch(path.startsWith('http') ? path : BASE + path, { ...init, headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...(init.headers as any) } });
   const text = await r.text(); let j: any = null; try { j = text ? JSON.parse(text) : null; } catch { /* not JSON */ }

@@ -1,27 +1,14 @@
 import { ApiError } from './auth';
 import { one, q } from './db';
-import { accountOf, activeHubs, apsHub, listHubProjects, regionOf, seal, tokenCall, unseal } from './accApi';
+import { accountOf, activeHubs, apsHub, listHubProjects, regionOf, scopedToken } from './accApi';
 import { dmRegion } from './accHubs';
 
 const bId = (id: string) => 'b.' + String(id).replace(/^b\./, '');
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** A short-lived token that can only DISPLAY models (scope viewables:read). This is the only token the browser ever receives. */
-let cache: { token: string; exp: number } | null = null;
+/** A short-lived token that can only DISPLAY models (scope viewables:read). This is the only token the browser ever receives. Refreshes are serialised in scopedToken. */
 export async function viewerToken(): Promise<{ token: string; expires_in: number }> {
-  if (cache && cache.exp - Date.now() > 120_000) return { token: cache.token, expires_in: Math.floor((cache.exp - Date.now()) / 1000) };
-  let last = '';
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const row = await one<{ refresh_token: string | null }>('select refresh_token from acc_connection where id=1');
-    if (!row?.refresh_token) throw new ApiError(400, 'ACC is not connected yet');
-    try {
-      const t = await tokenCall({ grant_type: 'refresh_token', refresh_token: unseal(row.refresh_token), scope: 'viewables:read' });
-      if (t.refresh_token) await q('update acc_connection set refresh_token=$1 where id=1', [seal(t.refresh_token)]);   /* Autodesk rotates the refresh token */
-      const life = Number(t.expires_in) > 0 ? Number(t.expires_in) : 3600; cache = { token: t.access_token, exp: Date.now() + life * 1000 };
-      return { token: t.access_token, expires_in: life };
-    } catch (e: any) { last = String(e.message ?? e); await sleep(400); }   /* a parallel refresh may have rotated the token: read it again once */
-  }
-  throw new ApiError(400, `The 3D viewer needs a new ACC permission. An administrator must press "Reconnect ACC" once (Administration > ACC). ${last.slice(0, 160)}`);
+  try { return await scopedToken('viewables:read'); }
+  catch (e: any) { if (e instanceof ApiError && e.status === 400 && /expired/i.test(e.message)) throw new ApiError(400, `The 3D viewer needs a new ACC permission. An administrator must press "Reconnect ACC" once (Administration > ACC). ${String(e.message).slice(0, 160)}`); throw e; }
 }
 
 export interface ModelRow { id: string; name: string; project_no: string | null; acc_project_id: string | null; acc_model_item_id: string | null; acc_model_name: string | null }
