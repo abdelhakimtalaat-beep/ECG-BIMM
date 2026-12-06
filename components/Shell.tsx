@@ -37,6 +37,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   useEffect(() => { if (blocked && first) router.replace(first); }, [blocked, first, router]);
   /* general access without downloads: the browser refuses every save / export, and printing the page gives a blank sheet */
   useEffect(() => { const off = !!me.is_guest && !me.guest_downloads; setNoDownloads(off); document.documentElement.toggleAttribute('data-no-download', off); }, [me.is_guest, me.guest_downloads]);
+  useEffect(() => { document.documentElement.toggleAttribute('data-no-3d', !!me.is_guest && me.guest_model === false); }, [me.is_guest, me.guest_model]);   /* general access without the 3D view: the button is hidden (the server refuses the model too) */
   const active = (h: string) => (h === '/' ? path === '/' : h === '/projects' ? path === '/projects' : path.startsWith(h));
   const logout = async () => { await api('/api/auth/logout', { method: 'POST', body: {} }); router.push('/login'); };
 

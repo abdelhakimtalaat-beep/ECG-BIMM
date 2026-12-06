@@ -51,3 +51,11 @@ test('general access wish list: a guest reads, proposes and votes, nothing else'
   assert.ok(guestApiAllowed('GET', '/api/wishes', on) && guestApiAllowed('POST', '/api/wishes', on) && guestApiAllowed('POST', `/api/wishes/${id}/vote`, on));
   assert.ok(!guestApiAllowed('PATCH', `/api/wishes/${id}`, on) && !guestApiAllowed('DELETE', `/api/wishes/${id}`, on) && !guestApiAllowed('POST', '/api/wishes', ['/projects']) && !guestApiAllowed('POST', `/api/wishes/${id}/vote`, ['/projects']));
 });
+
+test('general access 3D view: the model is served to a guest only when the Administrator switched it on', () => {
+  const t = ['/projects'];
+  assert.equal(guestApiAllowed('GET', '/api/acc/model', t), true); assert.equal(guestApiAllowed('GET', '/api/acc/model', t, false, true), true);
+  assert.equal(guestApiAllowed('GET', '/api/acc/model', t, false, false), false); assert.equal(guestApiAllowed('GET', '/api/acc/model', ['/'], true, false), false);
+  assert.equal(guestApiAllowed('GET', '/api/acc/model/browse', t, false, true), false);   /* choosing a model is never for a guest */
+  assert.equal(guestApiAllowed('GET', '/api/projects', t, false, false), true);   /* the rest of the projects tab is untouched */
+});

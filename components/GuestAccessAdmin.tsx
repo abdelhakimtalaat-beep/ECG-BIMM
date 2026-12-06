@@ -5,7 +5,7 @@ import { GUEST_TABS, NAV_TREE, isGroup } from '@/lib/tabs';
 import { Badge, Spinner, useToast } from './ui';
 
 interface Guest { id: string; email: string; full_name: string | null; active: boolean; last_login_at: string | null }
-interface Resp { cfg: { enabled: boolean; tabs: string[]; domains: string[]; downloads: boolean }; guests: Guest[] }
+interface Resp { cfg: { enabled: boolean; tabs: string[]; domains: string[]; downloads: boolean; model?: boolean }; guests: Guest[] }
 /* Built from the portal menu: a tab added to the menu appears here automatically (its group too). */
 const OK = new Set(GUEST_TABS.map((t) => t.href));
 const GROUPS = NAV_TREE.filter(isGroup).map((g) => ({ label: g.label, hrefs: g.children.map((c) => c.href).filter((h) => OK.has(h)) })).filter((g) => g.hrefs.length);
@@ -15,15 +15,15 @@ const label = (h: string) => GUEST_TABS.find((t) => t.href === h)?.label ?? h;
 
 /** Administration > General access: sign-in with a one-time password for everyone who has the link, read-only, on the tabs chosen here. */
 export function GuestAccessAdmin() {
-  const toast = useToast(); const [d, setD] = useState<Resp | null>(null); const [on, setOn] = useState(false); const [domains, setDomains] = useState(''); const [tabs, setTabs] = useState<Set<string>>(new Set()); const [dl, setDl] = useState(false); const [busy, setBusy] = useState(false);
-  const apply = (r: Resp) => { setD(r); setOn(r.cfg.enabled); setDomains(r.cfg.domains.join('\n')); setTabs(new Set(r.cfg.tabs)); setDl(r.cfg.downloads === true); };
+  const toast = useToast(); const [d, setD] = useState<Resp | null>(null); const [on, setOn] = useState(false); const [domains, setDomains] = useState(''); const [tabs, setTabs] = useState<Set<string>>(new Set()); const [dl, setDl] = useState(false); const [m3, setM3] = useState(true); const [busy, setBusy] = useState(false);
+  const apply = (r: Resp) => { setD(r); setOn(r.cfg.enabled); setDomains(r.cfg.domains.join('\n')); setTabs(new Set(r.cfg.tabs)); setDl(r.cfg.downloads === true); setM3(r.cfg.model !== false); };
   const load = useCallback(() => api<Resp>('/api/guest-access').then(apply).catch((e) => toast(e.message, 'err')), [toast]);
   useEffect(() => { load(); }, [load]);
   if (!d) return <Spinner />;
   const grouped = new Set(GROUPS.flatMap((g) => g.hrefs)); const top = GUEST_TABS.map((t) => t.href).filter((h) => !grouped.has(h));
   const setMany = (hs: string[], v: boolean) => setTabs((x) => { const n = new Set(x); hs.forEach((h) => (v ? n.add(h) : n.delete(h))); return n; });
   const Row = ({ h }: { h: string }) => <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4" checked={tabs.has(h)} onChange={(e) => setMany([h], e.target.checked)} />{label(h)}{SENSITIVE.has(h) && <span className="text-xs text-amber-700">(personal data)</span>}{SPECIAL[h] && <span className="text-xs text-slate-500">({SPECIAL[h]})</span>}</label>;
-  const save = async () => { setBusy(true); try { apply(await api<Resp>('/api/guest-access', { method: 'PUT', body: { enabled: on, domains, tabs: [...tabs], downloads: dl } })); toast('General access saved'); } catch (e: any) { toast(e.message, 'err'); } finally { setBusy(false); } };
+  const save = async () => { setBusy(true); try { apply(await api<Resp>('/api/guest-access', { method: 'PUT', body: { enabled: on, domains, tabs: [...tabs], downloads: dl, model: m3 } })); toast('General access saved'); } catch (e: any) { toast(e.message, 'err'); } finally { setBusy(false); } };
   const resetTrust = async () => { if (!window.confirm('Everybody will need a new one-time code the next time they sign in. Continue?')) return; try { apply(await api<Resp>('/api/guest-access', { method: 'PUT', body: { reset_trust: true } })); toast('Done. A new code is now required from everyone.'); } catch (e: any) { toast(e.message, 'err'); } };
   const block = async (g: Guest) => { try { apply(await api<Resp>('/api/guest-access', { method: 'PUT', body: { set_active: { id: g.id, active: !g.active } } })); } catch (e: any) { toast(e.message, 'err'); } };
   return (
@@ -37,6 +37,8 @@ export function GuestAccessAdmin() {
           <p className="mt-1 text-xs text-slate-500">Only e-mail addresses of these domains can get a code. <b>Leave it empty to let any e-mail address in.</b> Staff who already have a portal account keep signing in with their password.</p></div>
         <div className="rounded-lg border border-slate-200 p-3"><label className="flex items-center gap-2 font-medium"><input type="checkbox" className="h-5 w-5" checked={dl} onChange={(e) => setDl(e.target.checked)} />Allow downloading files and exporting</label>
           <p className="mt-1 text-xs text-slate-500">When <b>off</b> (recommended), people with general access cannot download PDFs or other files, cannot export to Excel, CSV, PDF or pictures, and a printed page comes out blank. Pictures still show on the page. When <b>on</b>, they can download the files and use the export buttons of the tabs you enabled. This cannot stop a screenshot or copying text.</p></div>
+        <div className="rounded-lg border border-slate-200 p-3"><label className="flex items-center gap-2 font-medium"><input type="checkbox" className="h-5 w-5" checked={m3} onChange={(e) => setM3(e.target.checked)} />Show the 3D view of projects</label>
+          <p className="mt-1 text-xs text-slate-500">When <b>on</b>, people with general access see the <b>3D</b> button on projects and can open the model (view only). When <b>off</b>, the button is hidden and the model cannot be opened.</p></div>
         <div><p className="mb-2 text-sm font-medium">Tabs and sub-tabs visible with general access</p>
           <div className="space-y-3 rounded-lg border border-slate-200 p-3">
             <div className="flex gap-2 text-xs"><button type="button" className="btn-secondary btn-sm" onClick={() => setMany(GUEST_TABS.map((t) => t.href), true)}>Select all</button><button type="button" className="btn-secondary btn-sm" onClick={() => setTabs(new Set())}>Clear</button></div>

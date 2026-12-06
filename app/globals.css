@@ -43,3 +43,6 @@ body { @apply bg-slate-50 text-slate-800 antialiased; font-feature-settings: 'tn
 .dark input[type='checkbox'] { accent-color: #3e82d8; }
 .dark .text-emerald-950 { color: #a7f3d0; } .dark .text-amber-950 { color: #fde68a; } .dark .text-orange-950 { color: #fed7aa; }
 .dark .bg-orange-100 { background-color: rgba(249,115,22,.2); }
+
+/* General access without the 3D view: hide the 3D button of projects */
+[data-no-3d] [data-model-button] { display: none !important; }

@@ -21,7 +21,7 @@ const loadViewer = () => (viewerLoad ??= new Promise<void>((res, rej) => {
 export function ModelButton({ id, name }: { id: string; name: string }) {
   const [open, setOpen] = useState(false);
   return (<>
-    <button type="button" onClick={(e) => { e.stopPropagation(); setOpen(true); }} onKeyDown={(e) => e.stopPropagation()} title="Open the 3D model of this project" aria-label={`Open the 3D model of ${name}`}
+    <button type="button" data-model-button onClick={(e) => { e.stopPropagation(); setOpen(true); }} onKeyDown={(e) => e.stopPropagation()} title="Open the 3D model of this project" aria-label={`Open the 3D model of ${name}`}
       className="inline-flex items-center gap-1 rounded-full border border-slate-700 bg-slate-700 px-2.5 py-0.5 text-xs font-medium text-white hover:bg-slate-800"><Box size={12} />3D</button>
     {open && <ModelOverlay id={id} name={name} onClose={() => setOpen(false)} />}
   </>);

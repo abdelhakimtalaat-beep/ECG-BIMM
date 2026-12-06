@@ -1,7 +1,7 @@
 // General access (one-time password sign-in, read only). Pure helpers; unit tested. No imports on purpose.
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 
-export interface GuestCfg { enabled: boolean; tabs: string[]; domains: string[]; downloads: boolean; trustReset?: string | null }   /* trustReset: remembered devices older than this are cancelled. downloads: may a guest download files / export? Off by default */
+export interface GuestCfg { enabled: boolean; tabs: string[]; domains: string[]; downloads: boolean; model?: boolean; trustReset?: string | null }   /* trustReset: remembered devices older than this are cancelled. downloads: may a guest download files / export? Off by default */
 export const OTP_MINUTES = 10, OTP_MAX_ATTEMPTS = 5;
 
 export const normalizeEmail = (e: unknown): string | null => { const s = String(e ?? '').trim().toLowerCase(); return s.length <= 200 && /^[^\s@,;<>()"']+@[^\s@,;<>()"']+\.[^\s@,;<>()"']{2,}$/.test(s) ? s : null; };
@@ -27,7 +27,7 @@ const PREFIX_TABS: [string, string[]][] = [
 /** The exports a guest may use when downloads are allowed (they only read, and only for the tabs that are enabled). */
 const EXPORT_TABS: Record<string, string[]> = { projects: ['/projects', '/teams'], reels: ['/reels'], workload: ['/teams', '/projects'] };
 // A tab added to the menu (lib/navTree.ts) appears in the general-access list by itself. If that tab has its own API route, add the route here too, otherwise a guest sees the tab but its data is refused.
-export function guestApiAllowed(method: string | null, path: string | null, tabs: string[], downloads = false): boolean {
+export function guestApiAllowed(method: string | null, path: string | null, tabs: string[], downloads = false, model = true): boolean {   /* model: may a guest open the 3D view of a project? (the Administrator switches it) */
   if (!method || !path) return false; const p = path.replace(/^\/api\//, '').replace(/\/+$/, '');
   if (p === 'auth/logout' || p === 'auth/guest-password') return method === 'POST';
   if (downloads && method === 'POST') { const m = p.match(/^export\/(projects|reels|workload)$/); return !!m && EXPORT_TABS[m[1]].some((t) => tabs.includes(t)); }
@@ -43,7 +43,7 @@ export function guestApiAllowed(method: string | null, path: string | null, tabs
   if (method !== 'GET' && method !== 'HEAD') return false;
   if (p === 'auth/me' || p === 'logo' || p === 'data') return true;
   if (!tabs.length) return false;
-  if (p === 'acc/model') return tabs.includes('/projects') || tabs.includes('/projects/map') || tabs.includes('/');   /* the 3D model viewer of a project (not the model picker, which is acc/model/browse) */
+  if (p === 'acc/model') return model && (tabs.includes('/projects') || tabs.includes('/projects/map') || tabs.includes('/'));   /* the 3D model viewer of a project (not the model picker, which is acc/model/browse) */
   if (p === 'acc/locations') return tabs.includes('/projects/map');   /* map pins (GET only: the refresh is a POST and is refused above) */
   if (/^(projects|employees)\/[^/]+\/photo$/.test(p)) return true;
   if (p.startsWith('files/')) return tabs.some((t) => ['/projects', '/projects/map', '/projects/clients', '/', '/org', '/teams', '/contacts', '/troubleshooting'].includes(t));

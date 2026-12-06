@@ -51,14 +51,14 @@ export async function currentUser(): Promise<Me | null> {
   try { try { u = await read(); } catch { await new Promise((r) => setTimeout(r, 300)); u = await read(); } } catch { throw new ApiError(503, 'The server is busy. Please try again in a moment'); }
   try {
     if (!u || !u.active) return null;
-    if (u.is_guest) { const g = await getGuestCfg(); if (!g.enabled) return null; return { id: u.id, email: u.email, full_name: u.full_name, role: 'viewer', employee_id: null, allowed_tabs: g.tabs, is_guest: true, guest_downloads: g.downloads }; }   /* general access: always read only, tabs from the Administrator's setting */
+    if (u.is_guest) { const g = await getGuestCfg(); if (!g.enabled) return null; return { id: u.id, email: u.email, full_name: u.full_name, role: 'viewer', employee_id: null, allowed_tabs: g.tabs, is_guest: true, guest_downloads: g.downloads, guest_model: g.model !== false }; }   /* general access: always read only, tabs from the Administrator's setting */
     return { id: u.id, email: u.email, full_name: u.full_name, role: u.role, employee_id: u.employee_id, allowed_tabs: u.allowed_tabs ?? null };
   } catch { throw new ApiError(503, 'The server is busy. Please try again in a moment'); }
 }
 export async function requireUser(roles?: Role[]): Promise<Me> {
   const u = await currentUser();
   if (!u) throw new ApiError(401, 'Not signed in');
-  if (u.is_guest) { const h = await headers(); if (!guestApiAllowed(h.get('x-ecg-method'), h.get('x-ecg-path'), u.allowed_tabs ?? [], u.guest_downloads === true)) throw new ApiError(403, 'This is not available with general access'); }
+  if (u.is_guest) { const h = await headers(); if (!guestApiAllowed(h.get('x-ecg-method'), h.get('x-ecg-path'), u.allowed_tabs ?? [], u.guest_downloads === true, u.guest_model !== false)) throw new ApiError(403, 'This is not available with general access'); }
   if (roles && !roles.includes(u.role)) throw new ApiError(403, 'You do not have permission to do this');
   return u;
 }
