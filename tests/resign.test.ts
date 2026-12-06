@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isResigned, onChart, resignDateError } from '../lib/resign.ts';
+import { isResigned, lastDayError, onChart, resignDateError } from '../lib/resign.ts';
 
 const e = (id: string, reports_to: string | null, resigned_at: string | null = null) => ({ id, reports_to, resigned_at });
 
@@ -21,4 +21,9 @@ test('resignation date', () => {
   assert.equal(resignDateError('2026-12-06', '2026-12-06'), null); assert.equal(resignDateError('2027-02-01', '2026-12-06'), null);
   assert.match(resignDateError('', '2026-12-06')!, /Enter/); assert.match(resignDateError('06/12/2026', '2026-12-06')!, /Enter/);
   assert.match(resignDateError('2028-01-01', '2026-12-06')!, /one year/); assert.match(resignDateError('1980-01-01', '2026-12-06')!, /early/);
+});
+test('last working day', () => {
+  assert.equal(lastDayError('2026-12-31', '2026-12-06', '2026-12-06'), null); assert.equal(lastDayError('2026-12-06', '2026-12-06', '2026-12-06'), null);
+  assert.match(lastDayError('', '2026-12-06', '2026-12-06')!, /Enter/); assert.match(lastDayError('31/12/2026', '2026-12-06', '2026-12-06')!, /Enter/);
+  assert.match(lastDayError('2026-12-05', '2026-12-06', '2026-12-06')!, /before/); assert.match(lastDayError('2028-01-01', '2026-12-06', '2026-12-06')!, /one year/);
 });

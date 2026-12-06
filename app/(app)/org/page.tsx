@@ -240,11 +240,11 @@ export default function OrgPage() {
           </div>
           <div className="grid grid-cols-2 gap-3 text-sm">
             {[['Employee ID', detail.employee_code ?? 'Not supplied'], ['Email', detail.email ?? '—'], ['Mobile', detail.mobile ?? '—'], ['Ext.', detail.ext ?? '—'], ['Role', detail.job_title], ['Category', CAT_LABEL[detail.job_category]], ['Discipline', detail.discipline ?? '—'], ['Year (as supplied)', detail.year_value ?? '—'], ['Team location', detail.team_location ?? '—'],
-              ['Reports to', detail.reports_to ? emp.get(detail.reports_to)?.name : '—'], ['Status', detail.resigned_at ? `Resigned on ${fmtDate(detail.resigned_at)}` : detail.active ? 'Active' : 'Inactive']].map(([k, v]) => <div key={String(k)}><p className="label">{k}</p><p>{v}</p></div>)}
+              ['Reports to', detail.reports_to ? emp.get(detail.reports_to)?.name : '—'], ['Status', detail.resigned_at ? `Resigned on ${fmtDate(detail.resigned_at)}${detail.last_working_day ? ` (last day ${fmtDate(detail.last_working_day)})` : ''}` : detail.active ? 'Active' : 'Inactive']].map(([k, v]) => <div key={String(k)}><p className="label">{k}</p><p>{v}</p></div>)}
           </div>
           {canUpload(detail) && <EmployeeHr id={detail.id} />}
           {detail.notes && <p className="rounded bg-slate-50 p-3 text-sm">{detail.notes}</p>}
-          {detail.resigned_at && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Resigned on {fmtDate(detail.resigned_at)}. Not shown on the org chart; all records are kept.{admin && detail.resign_note ? <><br /><span className="text-amber-800">Note: {detail.resign_note}</span></> : null}</p>}
+          {detail.resigned_at && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Resigned on {fmtDate(detail.resigned_at)}{detail.last_working_day ? `, last working day ${fmtDate(detail.last_working_day)}` : ''}. Not shown on the org chart; all records are kept.{admin && detail.resign_note ? <><br /><span className="text-amber-800">Note: {detail.resign_note}</span></> : null}</p>}
           {admin && detail.resigned_at && <div className="flex flex-wrap gap-2"><button className="btn-secondary btn-sm" onClick={() => setEditing({ ...detail })}>Edit details</button>
             <button className="btn-primary btn-sm" onClick={async () => { try { await api(`/api/employees/${detail.id}/resign`, { method: 'DELETE' }); toast(`${detail.name} is back on the org chart`); refresh(); } catch (e: any) { toast(e.message, 'err'); } }}><Undo2 size={14} />Reinstate</button></div>}
           {admin && !detail.resigned_at && <div className="flex flex-wrap gap-2"><button className="btn-secondary btn-sm" onClick={() => setEditing({ ...detail })}>Edit / transfer</button>
@@ -273,7 +273,7 @@ export default function OrgPage() {
         <p className="mb-3 text-sm text-slate-600">Not shown on the org chart. Their profile, CV, documents, evaluations and project history are kept. Open a record to see it or to reinstate the person.</p>
         {resigned.length ? <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">{resigned.map((r) => <li key={r.id} className="flex items-center gap-3 px-3 py-2 text-sm">
           <Avatar e={r} size={32} /><span className="min-w-0 flex-1"><span className="block truncate font-medium">{r.name}</span><span className="block truncate text-xs text-slate-500">{r.job_title}{r.employee_code ? ` · ${r.employee_code}` : ''}</span></span>
-          <span className="shrink-0 text-xs text-slate-500">{fmtDate(r.resigned_at!)}</span><button className="btn-secondary btn-sm" onClick={() => { setShowResigned(false); setOpen(r.id); }}>Open</button></li>)}</ul>
+          <span className="shrink-0 text-right text-xs text-slate-500">Resigned {fmtDate(r.resigned_at!)}{r.last_working_day ? <><br />Last day {fmtDate(r.last_working_day)}</> : null}</span><button className="btn-secondary btn-sm" onClick={() => { setShowResigned(false); setOpen(r.id); }}>Open</button></li>)}</ul>
           : <p className="text-sm text-slate-500">Nobody is marked as resigned.</p>}
       </Modal>
       {cropFor && <ImageCropper file={cropFor.file} title="Crop photo" outWidth={600} aspects={[{ label: 'Square', value: 1 }]} onCancel={() => setCropFor(null)} onDone={async (b, n) => { const { id, file, orig } = cropFor; setCropFor(null); try { await uploadPhotoBlob(id, b, n); if (orig) await saveOriginalPhoto('employee', id, file).catch(() => {}); toast('Photo saved'); refresh(); } catch (e: any) { toast(e.message, 'err'); } }} />}
@@ -284,9 +284,9 @@ export default function OrgPage() {
 
 /** Administrator: mark an employee as resigned (date + optional note). */
 function ResignDialog({ e, reports, managerName, projects, onClose, onDone }: { e: Employee; reports: number; managerName: string | null; projects: number; onClose: () => void; onDone: () => void }) {
-  const toast = useToast(); const today = new Date().toISOString().slice(0, 10); const [date, setDate] = useState(today); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false);
-  const save = async () => { setBusy(true); try { await api(`/api/employees/${e.id}/resign`, { method: 'POST', body: { date, note } }); toast(`${e.name} removed from the org chart. All records are kept`); onDone(); } catch (x: any) { toast(x.message, 'err'); } finally { setBusy(false); } };
-  return (<Modal open onClose={onClose} title={`${e.name} resigned`} footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy || !date} onClick={save}>{busy ? 'Saving…' : 'Remove from the org chart'}</button></>}>
+  const toast = useToast(); const today = new Date().toISOString().slice(0, 10); const [date, setDate] = useState(today); const [last, setLast] = useState(today); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false);
+  const save = async () => { setBusy(true); try { await api(`/api/employees/${e.id}/resign`, { method: 'POST', body: { date, last_day: last, note } }); toast(`${e.name} removed from the org chart. All records are kept`); onDone(); } catch (x: any) { toast(x.message, 'err'); } finally { setBusy(false); } };
+  return (<Modal open onClose={onClose} title={`${e.name} resigned`} footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy || !date || !last || last < date} onClick={save}>{busy ? 'Saving…' : 'Remove from the org chart'}</button></>}>
     <div className="space-y-3 text-sm">
       <ul className="list-disc space-y-1 pl-5 text-slate-700">
         <li>{e.name} is removed from the org chart, and their portal sign-in is switched off.</li>
@@ -295,8 +295,11 @@ function ResignDialog({ e, reports, managerName, projects, onClose, onDone }: { 
         {projects > 0 && <li>They are still listed on {projects} project(s): reassign those on the Teams page if needed.</li>}
         <li>You can reinstate them later.</li>
       </ul>
-      <Field label="Resignation date *"><input type="date" className="input" value={date} onChange={(x) => setDate(x.target.value)} /></Field>
-      <Field label="Note (optional, administrators only)"><textarea className="input" rows={2} maxLength={1000} value={note} onChange={(x) => setNote(x.target.value)} placeholder="e.g. last working day, handover to…" /></Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Resignation date *"><input type="date" className="input" value={date} onChange={(x) => { setDate(x.target.value); if (last < x.target.value) setLast(x.target.value); }} /></Field>
+        <Field label="Last working day *"><input type="date" className="input" min={date} value={last} onChange={(x) => setLast(x.target.value)} /></Field>
+      </div>
+      <Field label="Note (optional, administrators only)"><textarea className="input" rows={2} maxLength={1000} value={note} onChange={(x) => setNote(x.target.value)} placeholder="e.g. handover to…" /></Field>
     </div>
   </Modal>);
 }

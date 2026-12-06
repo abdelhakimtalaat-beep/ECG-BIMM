@@ -18,3 +18,11 @@ export function resignDateError(d: string | null | undefined, today: string): st
   const max = new Date(Date.parse(`${today}T00:00:00Z`) + 365 * 86400000).toISOString().slice(0, 10);
   return d > max ? 'The resignation date can be at most one year ahead' : null;
 }
+
+/** Checks the last working day (YYYY-MM-DD): required, on or after the resignation date, and at most one year ahead of `today`. */
+export function lastDayError(last: string | null | undefined, resignDate: string, today: string): string | null {
+  if (!last || !/^\d{4}-\d{2}-\d{2}$/.test(last) || Number.isNaN(Date.parse(`${last}T00:00:00Z`))) return 'Enter the last working day';
+  if (last < resignDate) return 'The last working day cannot be before the resignation date';
+  const max = new Date(Date.parse(`${today}T00:00:00Z`) + 365 * 86400000).toISOString().slice(0, 10);
+  return last > max ? 'The last working day can be at most one year ahead' : null;
+}

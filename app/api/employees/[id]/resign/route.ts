@@ -3,7 +3,7 @@ import { handle, json, ok } from '@/lib/api';
 import { ApiError, requireUser } from '@/lib/auth';
 import { audit, tx } from '@/lib/db';
 import { loadDataset } from '@/lib/dataset';
-import { resignDateError } from '@/lib/resign';
+import { lastDayError, resignDateError } from '@/lib/resign';
 
 /**
  * Administrator: the employee resigned. He leaves the org chart, but EVERYTHING is kept (profile, CV, photo, documents, certificates,
@@ -12,8 +12,9 @@ import { resignDateError } from '@/lib/resign';
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   return handle(async () => {
     const me = await requireUser(['admin']); const { id } = await ctx.params; z.string().uuid().parse(id);
-    const b = z.object({ date: z.string().trim(), note: z.string().trim().max(1000).optional().nullable() }).parse(await json(req));
+    const b = z.object({ date: z.string().trim(), last_day: z.string().trim(), note: z.string().trim().max(1000).optional().nullable() }).parse(await json(req));
     const today = new Date().toISOString().slice(0, 10); const bad = resignDateError(b.date, today); if (bad) throw new ApiError(400, bad);
+    const badLast = lastDayError(b.last_day, b.date, today); if (badLast) throw new ApiError(400, badLast);
     const ds = await loadDataset(); const cur = ds.employees.find((e) => e.id === id);
     if (!cur) throw new ApiError(404, 'Employee not found'); if (cur.resigned_at) throw new ApiError(400, `${cur.name} is already marked as resigned`);
     if (me.employee_id === id) throw new ApiError(400, 'You cannot mark yourself as resigned');
@@ -25,9 +26,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         await c.query('update reporting_relationships set valid_to=current_date where employee_id=$1 and valid_to is null', [r.id]);
         if (cur.reports_to) await c.query('insert into reporting_relationships(employee_id,manager_id) values($1,$2)', [r.id, cur.reports_to]);
       }
-      await c.query('update employees set active=false, resigned_at=$2, resign_note=$3, updated_at=now() where id=$1', [id, b.date, b.note || null]);
+      await c.query('update employees set active=false, resigned_at=$2, last_working_day=$4, resign_note=$3, updated_at=now() where id=$1', [id, b.date, b.note || null, b.last_day]);
       await c.query('update users set active=false where employee_id=$1', [id]);   /* no more sign-in; the link to the employee stays for the history */
-      await audit(c, me.email, 'resign', 'employee', id, `${cur.name} resigned on ${b.date} (removed from the org chart, records kept${moved.length ? `, ${moved.length} direct report(s) moved up` : ''})`, { active: cur.active, reports: moved.map((m) => m.id) }, { resigned_at: b.date });
+      await audit(c, me.email, 'resign', 'employee', id, `${cur.name} resigned on ${b.date}, last working day ${b.last_day} (removed from the org chart, records kept${moved.length ? `, ${moved.length} direct report(s) moved up` : ''})`, { active: cur.active, reports: moved.map((m) => m.id) }, { resigned_at: b.date, last_working_day: b.last_day });
     });
     return ok({ moved: moved.length });
   });
@@ -48,9 +49,9 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string 
         await c.query('update reporting_relationships set valid_to=current_date where employee_id=$1 and valid_to is null', [id]);
         if (up && !up.resigned_at) await c.query('insert into reporting_relationships(employee_id,manager_id) values($1,$2)', [id, up.id]);
       }
-      await c.query('update employees set active=true, resigned_at=null, resign_note=null, updated_at=now() where id=$1', [id]);
+      await c.query('update employees set active=true, resigned_at=null, last_working_day=null, resign_note=null, updated_at=now() where id=$1', [id]);
       await c.query('update users set active=true where employee_id=$1', [id]);
-      await audit(c, me.email, 'reinstate', 'employee', id, `${cur.name} reinstated on the org chart (had resigned on ${cur.resigned_at})`, { resigned_at: cur.resigned_at, resign_note: cur.resign_note ?? null }, { resigned_at: null });
+      await audit(c, me.email, 'reinstate', 'employee', id, `${cur.name} reinstated on the org chart (had resigned on ${cur.resigned_at})`, { resigned_at: cur.resigned_at, last_working_day: cur.last_working_day ?? null, resign_note: cur.resign_note ?? null }, { resigned_at: null });
     });
     return ok();
   });
