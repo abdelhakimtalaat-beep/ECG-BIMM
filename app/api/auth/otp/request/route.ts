@@ -12,7 +12,7 @@ export async function POST(req: Request) {
     const b = z.object({ email: z.string().max(200), reset: z.boolean().optional() }).parse(await json(req)); const cfg = await getGuestCfg();
     if (!cfg.enabled) throw new ApiError(403, 'General access is not switched on');
     const email = normalizeEmail(b.email); if (!email) throw new ApiError(400, 'Enter a valid e-mail address');
-    const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'unknown'; throttle('otp-ip:' + ip); recordFail('otp-ip:' + ip);   /* every request counts: 8 per 15 minutes per address */
+    const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'unknown'; throttle('otp-ip:' + ip, 150); recordFail('otp-ip:' + ip);   /* every request counts: 150 per 15 minutes per address (a whole office shares one address); the real brake is per e-mail: 5 codes an hour, one a minute */
     if (!emailAllowed(email, cfg.domains)) throw new ApiError(403, `Only e-mail addresses of ${cfg.domains.map((d) => '@' + d).join(', ')} can use general access`);
     const staff = await one<{ id: string; is_guest: boolean; active: boolean; guest_password_set: boolean }>('select id,is_guest,active,guest_password_set from users where lower(email)=$1', [email]);
     if (staff && !staff.is_guest) throw new ApiError(400, 'This e-mail has a portal account. Please sign in with your password.');

@@ -12,7 +12,7 @@ export async function POST(req: Request) {
     const b = z.object({ email: z.string().max(200), code: z.string().max(12), reset: z.boolean().optional() }).parse(await json(req)); const cfg = await getGuestCfg();
     if (!cfg.enabled) throw new ApiError(403, 'General access is not switched on');
     const email = normalizeEmail(b.email); const code = b.code.replace(/\s/g, ''); if (!email || !/^\d{6}$/.test(code)) throw new ApiError(400, 'Enter the 6-digit code');
-    const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'unknown'; const key = 'otp-verify:' + ip; throttle(key);
+    const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'unknown'; const key = 'otp-verify:' + ip; throttle(key, 60);   /* wrong codes per address: 60 per 15 minutes (an office shares one address); each code also dies after 5 wrong tries */
     const row = await one<{ id: string; code_hash: string; attempts: number }>(`select id,code_hash,attempts from otp_codes where email=$1 and not used and expires_at > now() order by created_at desc limit 1`, [email]);
     const bad = () => { recordFail(key); return new ApiError(400, 'The code is wrong or has expired. Ask for a new code.'); };
     if (!row) throw bad();

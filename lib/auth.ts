@@ -76,9 +76,9 @@ export function checkPassword(pw: string) {
 
 // Best-effort brute-force throttle (per server instance).
 const fails = new Map<string, { n: number; t: number }>();
-export function throttle(key: string) {
+export function throttle(key: string, max = 8) {   /* max: attempts per 15 minutes (shared office addresses get a higher limit, see the one-time-code routes) */
   const now = Date.now(), f = fails.get(key);
-  if (f && now - f.t < 15 * 60_000 && f.n >= 8) throw new ApiError(429, 'Too many attempts. Try again in 15 minutes.');
+  if (f && now - f.t < 15 * 60_000 && f.n >= max) throw new ApiError(429, 'Too many attempts. Try again in 15 minutes.');
 }
 export function recordFail(key: string) {
   const now = Date.now(), f = fails.get(key);
