@@ -25,3 +25,11 @@ export async function assertCanAssign(u: Me, projectId: string, role: string) {
   const isMgr = u.role === 'bim_manager' && !!u.employee_id && !!(await one(`select 1 from project_assignments where project_id=$1 and employee_id=$2 and role='manager'`, [projectId, u.employee_id]));
   if (!canChangeAssignmentRole(u.role, isMgr, role)) throw new ApiError(403, role === 'coordinator' ? 'Only the Administrator or this project\'s BIM Manager can change its BIM Coordinators' : 'Only the Department Manager can change the BIM Manager or other team members');
 }
+
+/** 3D model of a project: the Administrator, and every BIM Manager / BIM Coordinator who is assigned to that project (in either role). */
+export async function canSetModel(u: Me, projectId: string): Promise<boolean> {
+  if (u.role === 'admin') return true;
+  if ((u.role !== 'bim_manager' && u.role !== 'bim_coordinator') || !u.employee_id) return false;
+  return !!(await one(`select 1 from project_assignments where project_id=$1 and employee_id=$2 and role in ('manager','coordinator')`, [projectId, u.employee_id]));
+}
+export async function assertCanSetModel(u: Me, projectId: string) { if (!(await canSetModel(u, projectId))) throw new ApiError(403, 'You can only set the 3D model of projects you are assigned to'); }
