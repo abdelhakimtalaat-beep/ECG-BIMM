@@ -19,7 +19,7 @@ export const sameHash = (a: string, b: string) => a.length === b.length && timin
  * HR files, imports, exports or any change. `tabs` = the tabs the Administrator enabled.
  */
 const PREFIX_TABS: [string, string[]][] = [
-  ['projects', ['/projects', '/', '/teams', '/acc-stats']], ['teams', ['/teams', '/tasks']], ['tasks', ['/tasks']], ['task-areas', ['/tasks']], ['reels', ['/reels', '/']], ['courses', ['/courses']],
+  ['projects', ['/projects', '/', '/teams', '/acc-stats']], ['teams', ['/teams', '/tasks']], ['tasks', ['/tasks']], ['task-areas', ['/tasks']], ['reels', ['/reels', '/']], ['courses', ['/courses']], ['bim-tools', ['/bim-tools']],
   ['contacts', ['/contacts']], ['meetings', ['/meetings']], ['vacations', ['/vacations']], ['evaluations', ['/evaluation']], ['proposals', ['/proposals']], ['process', ['/process-map']],
   ['email-templates', ['/email-templates']], ['wishes', ['/wishes']], ['birthdays', ['/', '/org', '/contacts']], ['issues', ['/']], ['assignments', ['/projects', '/teams']],
   ['employees', ['/org', '/contacts', '/teams']], ['acc/assignees', ['/acc-stats']],
@@ -47,7 +47,7 @@ export function guestApiAllowed(method: string | null, path: string | null, tabs
   if (p === 'acc/model') return model && (tabs.includes('/projects') || tabs.includes('/projects/map') || tabs.includes('/'));   /* the 3D model viewer of a project (not the model picker, which is acc/model/browse) */
   if (p === 'acc/locations') return tabs.includes('/projects/map');   /* map pins (GET only: the refresh is a POST and is refused above) */
   if (/^(projects|employees)\/[^/]+\/photo$/.test(p)) return true;
-  if (p.startsWith('files/')) return tabs.some((t) => ['/projects', '/projects/map', '/projects/clients', '/', '/org', '/teams', '/contacts', '/troubleshooting'].includes(t));
+  if (p.startsWith('files/')) return tabs.some((t) => ['/projects', '/projects/map', '/projects/clients', '/', '/org', '/teams', '/contacts', '/troubleshooting', '/bim-tools'].includes(t));
   if (p.startsWith('employees/')) return false;   /* HR data, CV and documents of an employee */
   const hit = PREFIX_TABS.find(([k]) => p === k || p.startsWith(k + '/'));
   return !!hit && hit[1].some((t) => tabs.includes(t));

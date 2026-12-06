@@ -25,6 +25,7 @@ export const NAV_TREE: (NavDef | NavGroupDef)[] = [
     { href: '/reels', label: 'Weekly BIM Reels Plan', short: 'BIM Reels', tabLabel: 'BIM Reels' },
     { href: '/courses', label: 'Internal Courses', short: 'Internal Courses' },
   ] },
+  { href: '/bim-tools', label: 'BIM Tools', short: 'BIM Tools' },
   { href: '/contacts', label: 'Other Departments Contacts', short: 'Contacts' },
   { id: 'emails', label: 'Emails', short: 'Emails', children: [
     { href: '/mail-stats', label: 'E-mail Statistics', short: 'E-mail Stats', admin: true },   /* the Administrator only: never a tab to give to anybody else */

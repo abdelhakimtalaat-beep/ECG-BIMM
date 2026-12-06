@@ -1,0 +1,178 @@
+'use client';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Download, ExternalLink, FileUp, ImagePlus, Pencil, Play, Plus, Puzzle, Trash2, X } from 'lucide-react';
+import { useApp } from '@/components/store';
+import { Badge, Confirm, Empty, Field, Modal, PageHeader, SearchBox, Spinner, useToast } from '@/components/ui';
+import { api, fmtDate } from '@/lib/client';
+import { TOOL_FILE_EXTS, TOOL_FILE_MAX, TOOL_SOFTWARE, fileSizeText, latestOf, newestFirst, toolFileOk } from '@/lib/bimTools';
+import { videoSrc } from '@/lib/video';
+
+interface Ver { id: string; version: string; released: string | null; notes: string | null; file_id: string | null; file_name: string | null; file_size: number | null; file_url: string | null }
+interface Tool { id: string; name: string; icon_id: string | null; software: string[]; software_versions: string | null; brief: string | null; tutorial: string | null; tutorial_url: string | null; versions: Ver[] }
+
+/** The icon is shrunk to 256 px and kept as PNG (a transparent background stays transparent). */
+async function iconBlob(file: File): Promise<Blob> {
+  if (!/^image\/(png|jpe?g|webp)$/i.test(file.type)) throw new Error('Choose a PNG, JPEG or WebP image for the icon');
+  const bmp = await createImageBitmap(file); const k = Math.min(1, 256 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k)); c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
+  return await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('Could not process the image'))), 'image/png'));
+}
+const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('');
+function Icon({ t, size = 'h-14 w-14' }: { t: { name: string; icon_id: string | null }; size?: string }) {
+  return <div className={`flex ${size} shrink-0 items-center justify-center overflow-hidden rounded-xl bg-brand-50 ring-1 ring-brand-100`}>{t.icon_id ? <img src={`/api/files/${t.icon_id}`} alt="" className="h-full w-full object-contain p-1.5" loading="lazy" /> : <span className="text-lg font-bold text-brand-700" aria-hidden>{initials(t.name) || <Puzzle size={22} />}</span>}</div>;
+}
+
+export default function BimToolsPage() {
+  const { me } = useApp(); const toast = useToast(); const canEdit = me.role === 'admin' || me.role === 'bim_manager';
+  const noDownload = !!me.is_guest && !me.guest_downloads;   /* general access with downloads switched off */
+  const [tools, setTools] = useState<Tool[] | null>(null); const [term, setTerm] = useState(''); const [sw, setSw] = useState('');
+  const [open, setOpen] = useState<string | null>(null); const [edit, setEdit] = useState<Tool | 'new' | null>(null); const [del, setDel] = useState<Tool | null>(null);
+  const load = useCallback(async () => { try { setTools((await api<{ tools: Tool[] }>('/api/bim-tools')).tools); } catch (e: any) { toast(e.message, 'err'); setTools([]); } }, [toast]);
+  useEffect(() => { load(); }, [load]);
+  const shown = useMemo(() => (tools ?? []).filter((t) => (!sw || t.software.includes(sw)) && (!term.trim() || `${t.name} ${t.brief ?? ''} ${t.software.join(' ')}`.toLowerCase().includes(term.trim().toLowerCase()))), [tools, term, sw]);
+  const used = useMemo(() => TOOL_SOFTWARE.filter((s) => (tools ?? []).some((t) => t.software.includes(s))), [tools]);
+  const detail = tools?.find((t) => t.id === open) ?? null;
+
+  return <div className="space-y-4">
+    <PageHeader title="BIM Tools" subtitle="The add-ins and tools of the BIM department: what they do, how to use them, and where to download them" actions={canEdit ? <button className="btn-primary btn-sm" onClick={() => setEdit('new')}><Plus size={14} />New BIM Tool</button> : undefined} />
+    {tools === null ? <Spinner /> : <>
+      {tools.length > 0 && <div className="flex flex-wrap items-center gap-2">
+        <div className="w-64 max-w-full"><SearchBox value={term} onChange={setTerm} placeholder="Search tools" /></div>
+        <select className="input w-44" aria-label="Software" value={sw} onChange={(e) => setSw(e.target.value)}><option value="">All software</option>{used.map((s) => <option key={s} value={s}>{s}</option>)}</select>
+        <span className="text-sm text-slate-500">{shown.length} of {tools.length} tools</span>
+      </div>}
+      {!tools.length && <Empty title="No BIM tools yet" hint={canEdit ? 'Press “New BIM Tool” to add the first one.' : 'The BIM team has not added a tool yet.'} action={canEdit ? <button className="btn-primary" onClick={() => setEdit('new')}><Plus size={14} />New BIM Tool</button> : undefined} />}
+      {tools.length > 0 && !shown.length && <Empty title="No tool matches" hint="Clear the search or choose All software." />}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {shown.map((t) => { const last = latestOf<Ver>(t.versions); return <article key={t.id} className="card flex flex-col rounded-2xl border-2 border-slate-200 p-4 transition hover:border-brand-300 hover:shadow-lg">
+          <div className="flex items-start gap-3">
+            <Icon t={t} />
+            <div className="min-w-0 flex-1"><h2 className="truncate text-base font-semibold text-brand-900" title={t.name}>{t.name}</h2>
+              <p className="mt-0.5 text-xs text-slate-500">{last ? <>Version <b className="text-slate-700">{last.version}</b>{last.released ? ` · ${fmtDate(last.released)}` : ''}</> : 'No version yet'}</p></div>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-1">{t.software.map((s) => <Badge key={s} tone="blue">{s}</Badge>)}{t.software_versions && <Badge title="Supported software versions">{t.software_versions}</Badge>}</div>
+          <p className="mt-2 line-clamp-3 flex-1 whitespace-pre-wrap text-sm text-slate-600">{t.brief || 'No description yet.'}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button className="btn-primary btn-sm" onClick={() => setOpen(t.id)}>Open</button>
+            {last && !noDownload && (last.file_id || last.file_url) && <DownloadLink v={last} className="btn-secondary btn-sm" label="Download" />}
+          </div>
+        </article>; })}
+      </div>
+    </>}
+    {detail && <ToolWindow t={detail} canEdit={canEdit} noDownload={noDownload} onClose={() => setOpen(null)} onEdit={() => { setEdit(detail); setOpen(null); }} onDelete={() => { setDel(detail); setOpen(null); }} />}
+    {edit && <ToolForm tool={edit === 'new' ? null : edit} onClose={() => setEdit(null)} onSaved={async (id) => { setEdit(null); await load(); setOpen(id); }} />}
+    <Confirm open={!!del} danger title="Delete BIM tool" confirmLabel="Delete" onClose={() => setDel(null)}
+      message={<>Delete <b>{del?.name}</b> with its {del?.versions.length ?? 0} version(s), icon and uploaded setup files? This cannot be undone.</>}
+      onConfirm={async () => { try { await api(`/api/bim-tools/${del!.id}`, { method: 'DELETE' }); toast('Tool deleted'); setDel(null); load(); } catch (e: any) { toast(e.message, 'err'); } }} />
+  </div>;
+}
+
+function DownloadLink({ v, className, label }: { v: Ver; className: string; label?: string }) {
+  if (v.file_id) return <a className={className} href={`/api/files/${v.file_id}`} download><Download size={14} />{label ?? 'Download'}{!label && v.file_size ? ` (${fileSizeText(v.file_size)})` : ''}</a>;
+  if (v.file_url) return <a className={className} href={v.file_url} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} />{label ? 'Download' : 'Open download link'}</a>;
+  return null;
+}
+
+/** One tool in its own window: overview, versions with setup files, and the tutorial. */
+function ToolWindow({ t, canEdit, noDownload, onClose, onEdit, onDelete }: { t: Tool; canEdit: boolean; noDownload: boolean; onClose: () => void; onEdit: () => void; onDelete: () => void }) {
+  const [tab, setTab] = useState<'overview' | 'versions' | 'tutorial'>('overview'); const vs = useMemo<Ver[]>(() => newestFirst<Ver>(t.versions), [t.versions]); const last = vs[0] ?? null; const src = videoSrc(t.tutorial_url);
+  const tabs: [typeof tab, string][] = [['overview', 'Overview'], ['versions', `Versions (${vs.length})`], ['tutorial', 'Tutorial']];
+  return <Modal open wide onClose={onClose} title={t.name} footer={<>{canEdit && <><button className="btn-ghost btn-sm mr-auto text-red-600" onClick={onDelete}><Trash2 size={14} />Delete</button><button className="btn-secondary" onClick={onEdit}><Pencil size={14} />Edit</button></>}<button className="btn-primary" onClick={onClose}>Close</button></>}>
+    <div className="space-y-4">
+      <div className="flex items-center gap-4"><Icon t={t} size="h-20 w-20" />
+        <div className="min-w-0"><div className="flex flex-wrap gap-1">{t.software.map((s) => <Badge key={s} tone="blue">{s}</Badge>)}</div>
+          <p className="mt-1 text-sm text-slate-600">{t.software_versions ? <>Works with: <b>{t.software_versions}</b></> : null}{t.software_versions && last ? ' · ' : ''}{last ? <>Latest version: <b>{last.version}</b>{last.released ? ` (${fmtDate(last.released)})` : ''}</> : 'No version yet'}</p>
+          {last && !noDownload && (last.file_id || last.file_url) && <div className="mt-2"><DownloadLink v={last} className="btn-primary btn-sm" /></div>}</div></div>
+      <div className="flex gap-1 border-b border-slate-200" role="tablist">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`-mb-px border-b-2 px-4 py-2 text-sm font-semibold ${tab === k ? 'border-brand-600 text-brand-800' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>{l}</button>)}</div>
+      {tab === 'overview' && <p className="whitespace-pre-wrap text-sm text-slate-700">{t.brief || 'No description has been added yet.'}</p>}
+      {tab === 'versions' && (vs.length ? <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">{vs.map((v, i) => <li key={v.id} className="flex flex-wrap items-start gap-3 px-3 py-2.5 text-sm">
+        <div className="min-w-0 flex-1"><p className="font-semibold text-slate-800">{v.version} {i === 0 && <Badge tone="green">Latest</Badge>}</p>
+          <p className="text-xs text-slate-500">{v.released ? fmtDate(v.released) : 'No date'}{v.file_name ? ` · ${v.file_name}` : ''}</p>{v.notes && <p className="mt-1 whitespace-pre-wrap text-slate-600">{v.notes}</p>}</div>
+        {!noDownload && <DownloadLink v={v} className="btn-secondary btn-sm shrink-0" />}
+        {!v.file_id && !v.file_url && <span className="text-xs text-slate-400">No setup file</span>}
+      </li>)}</ul> : <p className="text-sm text-slate-500">No version has been added yet.</p>)}
+      {noDownload && tab === 'versions' && <p className="text-xs text-slate-500">Downloading is turned off for general access.</p>}
+      {tab === 'tutorial' && <div className="space-y-3">
+        {src && (src.kind === 'file' ? <video className="aspect-video w-full rounded-xl bg-slate-900" src={src.src} controls playsInline /> : src.kind === 'embed' ? <iframe className="aspect-video w-full rounded-xl bg-slate-900" src={src.src} title={`${t.name} tutorial`} allow="fullscreen; picture-in-picture; encrypted-media" allowFullScreen referrerPolicy="no-referrer" /> : null)}
+        {t.tutorial_url && <a className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 underline" href={t.tutorial_url} target="_blank" rel="noopener noreferrer">{src && src.kind !== 'external' ? <ExternalLink size={14} /> : <Play size={14} />}{src && src.kind !== 'external' ? 'Video does not play? Open it in a new tab' : 'Open the tutorial video'}</a>}
+        {t.tutorial ? <p className="whitespace-pre-wrap text-sm text-slate-700">{t.tutorial}</p> : !t.tutorial_url && <p className="text-sm text-slate-500">No tutorial has been added yet.</p>}
+      </div>}
+    </div>
+  </Modal>;
+}
+
+interface VerForm { key: string; id: string | null; version: string; released: string; notes: string; file_url: string; old_name: string | null; old_size: number | null; keep_file: boolean; file: File | null }
+const newVer = (): VerForm => ({ key: Math.random().toString(36).slice(2), id: null, version: '', released: new Date().toISOString().slice(0, 10), notes: '', file_url: '', old_name: null, old_size: null, keep_file: true, file: null });
+
+/** Add or edit a tool. The form is saved first, then the icon and the setup files are uploaded one by one. */
+function ToolForm({ tool, onClose, onSaved }: { tool: Tool | null; onClose: () => void; onSaved: (id: string) => void }) {
+  const toast = useToast(); const [busy, setBusy] = useState(false); const iconRef = useRef<HTMLInputElement>(null);
+  const [f, setF] = useState({ name: tool?.name ?? '', software_versions: tool?.software_versions ?? '', brief: tool?.brief ?? '', tutorial: tool?.tutorial ?? '', tutorial_url: tool?.tutorial_url ?? '' });
+  const [sw, setSw] = useState<string[]>(tool?.software ?? []);
+  const [icon, setIcon] = useState<{ blob: Blob; name: string; url: string } | null>(null); const [dropIcon, setDropIcon] = useState(false);
+  const [vs, setVs] = useState<VerForm[]>(tool ? newestFirst<Ver>(tool.versions).map((v) => ({ key: v.id, id: v.id, version: v.version, released: v.released ?? '', notes: v.notes ?? '', file_url: v.file_url ?? '', old_name: v.file_name, old_size: v.file_size, keep_file: true, file: null })) : [newVer()]);
+  useEffect(() => () => { if (icon) URL.revokeObjectURL(icon.url); }, [icon]);
+  const set = (k: keyof typeof f, v: string) => setF((x) => ({ ...x, [k]: v }));
+  const setV = (key: string, p: Partial<VerForm>) => setVs((a) => a.map((v) => (v.key === key ? { ...v, ...p } : v)));
+  const pickFile = (key: string, file: File | undefined) => { if (!file) return; if (!toolFileOk(file.name)) { toast(`This file type is not accepted. Accepted: ${TOOL_FILE_EXTS.join(', ')}. Zip it, or paste a download link.`, 'err'); return; } if (file.size > TOOL_FILE_MAX) { toast('The setup file must be 4 MB or smaller. Upload a bigger file to SharePoint or the server and paste its link instead.', 'err'); return; } setV(key, { file }); };
+  const save = async () => {
+    if (f.name.trim().length < 2) { toast('Enter the tool name', 'err'); return; } if (!sw.length) { toast('Select the software this tool works with', 'err'); return; }
+    if (vs.some((v) => !v.version.trim())) { toast('Enter the version number of every version, or remove the empty one', 'err'); return; }
+    setBusy(true); let id = tool?.id ?? ''; let step = 'saving the tool';
+    try {
+      const body = { ...f, software: sw, versions: vs.map((v) => ({ id: v.id, version: v.version, released: v.released || null, notes: v.notes, file_url: v.file_url, keep_file: v.keep_file && !v.file })) };
+      const r = tool ? await api<{ id: string; versions: string[] }>(`/api/bim-tools/${tool.id}`, { method: 'PUT', body }) : await api<{ id: string; versions: string[] }>('/api/bim-tools', { method: 'POST', body });
+      id = r.id;
+      if (icon) { step = 'uploading the icon'; await api(`/api/bim-tools/${id}/icon`, { method: 'POST', raw: icon.blob, headers: { 'Content-Type': 'image/png', 'x-filename': encodeURIComponent(icon.name) } }); }
+      else if (dropIcon && tool?.icon_id) { step = 'removing the icon'; await api(`/api/bim-tools/${id}/icon`, { method: 'DELETE' }); }
+      for (const [i, v] of vs.entries()) if (v.file) { step = `uploading the setup file of ${v.version}`; await api(`/api/bim-tools/${id}/versions/${r.versions[i]}/file`, { method: 'POST', raw: v.file, headers: { 'Content-Type': 'application/octet-stream', 'x-filename': encodeURIComponent(v.file.name) } }); }
+      toast('Tool saved'); onSaved(id);
+    } catch (e: any) {
+      if (id && id !== tool?.id) { toast(`The tool was saved, but ${step} failed: ${e.message}. Open it and edit to try again.`, 'err'); onSaved(id); }   /* a new tool exists already: do not create it twice */
+      else { toast(`Failed ${step}: ${e.message}`, 'err'); setBusy(false); }
+    }
+  };
+  const iconUrl = icon ? icon.url : !dropIcon && tool?.icon_id ? `/api/files/${tool.icon_id}` : null;
+  return <Modal open wide onClose={onClose} title={tool ? `Edit ${tool.name}` : 'New BIM Tool'} footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></>}>
+    <div className="space-y-4">
+      <div className="flex items-center gap-4">
+        <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-brand-50 ring-1 ring-brand-100">{iconUrl ? <img src={iconUrl} alt="Tool icon" className="h-full w-full object-contain p-1.5" /> : <Puzzle size={28} className="text-brand-400" />}</div>
+        <div className="flex flex-wrap gap-2"><input ref={iconRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={async (e) => { const file = e.target.files?.[0]; e.target.value = ''; if (!file) return; try { const blob = await iconBlob(file); setIcon({ blob, name: file.name, url: URL.createObjectURL(blob) }); setDropIcon(false); } catch (x: any) { toast(x.message, 'err'); } }} />
+          <button type="button" className="btn-secondary btn-sm" onClick={() => iconRef.current?.click()}><ImagePlus size={14} />{iconUrl ? 'Change icon' : 'Upload icon'}</button>
+          {iconUrl && <button type="button" className="btn-ghost btn-sm text-red-600" onClick={() => { setIcon(null); setDropIcon(true); }}>Remove icon</button>}
+          <p className="w-full text-xs text-slate-500">PNG, JPEG or WebP. A square picture with a clear background works best.</p></div>
+      </div>
+      <Field label="Tool name *"><input className="input" value={f.name} onChange={(e) => set('name', e.target.value)} maxLength={120} autoFocus /></Field>
+      <div>
+        <p className="label">Software *</p>
+        <div className="flex flex-wrap gap-2">{TOOL_SOFTWARE.map((s) => <label key={s} className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm ${sw.includes(s) ? 'border-brand-600 bg-brand-50 font-semibold text-brand-900' : 'border-slate-300 text-slate-700'}`}><input type="checkbox" className="accent-brand-600" checked={sw.includes(s)} onChange={() => setSw((a) => (a.includes(s) ? a.filter((x) => x !== s) : [...a, s]))} />{s}</label>)}</div>
+      </div>
+      <Field label="Supported software versions" hint="For example 2023 to 2026, or Revit 2024 and 2025."><input className="input" value={f.software_versions} onChange={(e) => set('software_versions', e.target.value)} maxLength={120} /></Field>
+      <Field label="Brief" hint="What the tool does, in a few lines."><textarea className="input min-h-[80px]" value={f.brief} onChange={(e) => set('brief', e.target.value)} maxLength={2000} /></Field>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Tutorial video link" hint="YouTube, Vimeo, a .mp4 file or any web page."><input className="input" dir="ltr" placeholder="https://" value={f.tutorial_url} onChange={(e) => set('tutorial_url', e.target.value)} maxLength={1000} /></Field>
+        <Field label="Tutorial steps (optional)" hint="How to install and use it, step by step."><textarea className="input min-h-[80px]" value={f.tutorial} onChange={(e) => set('tutorial', e.target.value)} maxLength={8000} /></Field>
+      </div>
+      <div>
+        <div className="flex items-center justify-between"><p className="label">Versions and setup files</p><button type="button" className="btn-secondary btn-sm" onClick={() => setVs((a) => [newVer(), ...a])}><Plus size={14} />Add version</button></div>
+        {!vs.length && <p className="text-sm text-slate-500">No version yet. Add one to give people a setup file to download.</p>}
+        <ul className="space-y-3">{vs.map((v) => <li key={v.key} className="space-y-2 rounded-xl border border-slate-200 p-3">
+          <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+            <Field label="Version *"><input className="input" value={v.version} onChange={(e) => setV(v.key, { version: e.target.value })} maxLength={40} placeholder="1.0.0" /></Field>
+            <Field label="Release date"><input type="date" className="input" value={v.released} onChange={(e) => setV(v.key, { released: e.target.value })} /></Field>
+            <button type="button" className="btn-ghost btn-sm self-end text-red-600" aria-label={`Remove version ${v.version}`} onClick={() => setVs((a) => a.filter((x) => x.key !== v.key))}><X size={14} />Remove</button>
+          </div>
+          <Field label="What is new (optional)"><textarea className="input min-h-[48px]" value={v.notes} onChange={(e) => setV(v.key, { notes: e.target.value })} maxLength={2000} /></Field>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <div><p className="label">Setup file (up to 4 MB)</p>
+              {v.file ? <p className="flex items-center gap-2 text-sm"><FileUp size={14} className="text-brand-600" /><span className="min-w-0 truncate">{v.file.name} ({fileSizeText(v.file.size)})</span><button type="button" className="btn-ghost btn-sm" onClick={() => setV(v.key, { file: null })}>Cancel</button></p>
+                : v.old_name && v.keep_file ? <p className="flex items-center gap-2 text-sm"><FileUp size={14} className="text-emerald-600" /><span className="min-w-0 truncate">{v.old_name} ({fileSizeText(v.old_size)})</span><button type="button" className="btn-ghost btn-sm text-red-600" onClick={() => setV(v.key, { keep_file: false })}>Remove</button></p>
+                : <label className="btn-secondary btn-sm cursor-pointer"><FileUp size={14} />Choose file<input type="file" className="hidden" onChange={(e) => { pickFile(v.key, e.target.files?.[0]); e.target.value = ''; }} /></label>}
+              {v.old_name && !v.keep_file && !v.file && <p className="mt-1 text-xs text-amber-700">The uploaded file is removed when you save.</p>}</div>
+            <Field label="Or a download link (for bigger files)"><input className="input" dir="ltr" placeholder="https://" value={v.file_url} onChange={(e) => setV(v.key, { file_url: e.target.value })} maxLength={1000} /></Field>
+          </div>
+        </li>)}</ul>
+      </div>
+    </div>
+  </Modal>;
+}

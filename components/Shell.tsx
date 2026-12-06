@@ -4,7 +4,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { NAV_TREE, canSeeTab, firstAllowedTab, isGroup, tabOfPath, type NavDef } from '@/lib/tabs';
 import clsx from 'clsx';
-import { ClipboardCheck, LayoutDashboard, Network, FolderKanban, Users, CalendarDays, Settings, ListChecks, Lightbulb, Contact, Mail, FileText, Workflow, CalendarClock, Smartphone, Moon, Sun, Menu, PanelLeftClose, PanelLeftOpen, LogOut, KeyRound, Search, ChevronDown, GraduationCap, PlayCircle, Plane, BarChart3, MapPin, Building2, LifeBuoy, Inbox, UserRound } from 'lucide-react';
+import { Puzzle, ClipboardCheck, LayoutDashboard, Network, FolderKanban, Users, CalendarDays, Settings, ListChecks, Lightbulb, Contact, Mail, FileText, Workflow, CalendarClock, Smartphone, Moon, Sun, Menu, PanelLeftClose, PanelLeftOpen, LogOut, KeyRound, Search, ChevronDown, GraduationCap, PlayCircle, Plane, BarChart3, MapPin, Building2, LifeBuoy, Inbox, UserRound } from 'lucide-react';
 import { api, roleLabel, setNoDownloads } from '@/lib/client';
 import { useApp } from './store';
 import { Field, Modal, useToast } from './ui';
@@ -17,7 +17,7 @@ type NavLeaf = { href: string; label: string; short: string; icon: any; admin?: 
 type NavGroup = { id: string; label: string; short: string; icon: any; children: NavLeaf[] };
 /* The menu comes from lib/navTree.ts (shared with the tab lists of read-only users and General access); only the icons live here. */
 const ICONS: Record<string, any> = { '/': LayoutDashboard, '/org': Network, '/projects': FolderKanban, '/projects/clients': Building2, '/projects/map': MapPin, '/process-map': Workflow, '/acc-stats': BarChart3, '/teams': Users, '/proposals': FileText,
-  '/tasks': ListChecks, '/vacations': Plane, '/meetings': CalendarClock, '/evaluation': ClipboardCheck, '/reels': CalendarDays, '/courses': PlayCircle, '/contacts': Contact, '/mail-stats': Inbox, '/email-templates': Mail, '/wishes': Lightbulb, '/troubleshooting': LifeBuoy };
+  '/tasks': ListChecks, '/vacations': Plane, '/meetings': CalendarClock, '/evaluation': ClipboardCheck, '/reels': CalendarDays, '/courses': PlayCircle, '/bim-tools': Puzzle, '/contacts': Contact, '/mail-stats': Inbox, '/email-templates': Mail, '/wishes': Lightbulb, '/troubleshooting': LifeBuoy };
 const GROUP_ICONS: Record<string, any> = { projects: FolderKanban, bimmers: Users, training: GraduationCap, emails: Mail };
 const leafOf = (n: NavDef): NavLeaf & { admin?: boolean } => ({ href: n.href, label: n.label, short: n.short, icon: ICONS[n.href] ?? FileText, admin: n.admin });
 const NAV: (NavLeaf | NavGroup)[] = NAV_TREE.map((n) => (isGroup(n) ? { id: n.id, label: n.label, short: n.short, icon: GROUP_ICONS[n.id] ?? FolderKanban, children: n.children.map(leafOf) } : leafOf(n)));
