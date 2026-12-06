@@ -36,6 +36,10 @@ export function guestApiAllowed(method: string | null, path: string | null, tabs
     if (p === 'tickets/image') return method === 'POST';
     if (/^tickets\/[0-9a-f-]{36}$/i.test(p)) return method === 'GET' || method === 'PATCH';
   }
+  if (tabs.includes('/wishes')) {   /* Wish list: a guest proposes ideas and votes on the ideas of other guests (the server shows him only guest ideas) */
+    if (p === 'wishes') return method === 'GET' || method === 'POST';
+    if (/^wishes\/[0-9a-f-]{36}\/vote$/i.test(p)) return method === 'POST';
+  }
   if (method !== 'GET' && method !== 'HEAD') return false;
   if (p === 'auth/me' || p === 'logo' || p === 'data') return true;
   if (!tabs.length) return false;

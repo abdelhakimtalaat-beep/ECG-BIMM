@@ -11,7 +11,7 @@ export async function GET() {
         (select count(*) from wish_votes v where v.wish_id=w.id)::int as votes,
         exists(select 1 from wish_votes v where v.wish_id=w.id and v.user_id=$1) as voted,
         (w.author_id = $1) as mine
-      from wishes w order by w.created_at desc`, [me.id]);
+      from wishes w ${me.is_guest ? 'where exists(select 1 from users a where a.id=w.author_id and a.is_guest)' : ''} order by w.created_at desc`, [me.id]);   /* general access: only the ideas of other guests, never those of the engineers */
     return ok({ wishes: rows });
   });
 }

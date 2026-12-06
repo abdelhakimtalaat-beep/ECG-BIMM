@@ -45,3 +45,9 @@ test('general access password: a guest signs in with a password only after he cr
   assert.equal(guestPasswordLoginOk({ ...cfg, domains: ['other.com'] }, u), false); assert.equal(guestPasswordLoginOk({ enabled: true, domains: [] }, u), true);
   assert.ok(guestApiAllowed('POST', '/api/auth/guest-password', []) && !guestApiAllowed('GET', '/api/auth/guest-password', []));
 });
+
+test('general access wish list: a guest reads, proposes and votes, nothing else', () => {
+  const on = ['/wishes'], id = '0b2f3c4d-1111-4222-8333-444455556666';
+  assert.ok(guestApiAllowed('GET', '/api/wishes', on) && guestApiAllowed('POST', '/api/wishes', on) && guestApiAllowed('POST', `/api/wishes/${id}/vote`, on));
+  assert.ok(!guestApiAllowed('PATCH', `/api/wishes/${id}`, on) && !guestApiAllowed('DELETE', `/api/wishes/${id}`, on) && !guestApiAllowed('POST', '/api/wishes', ['/projects']) && !guestApiAllowed('POST', `/api/wishes/${id}/vote`, ['/projects']));
+});
