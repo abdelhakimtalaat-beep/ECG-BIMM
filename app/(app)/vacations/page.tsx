@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Plane, Plus, Trash2, X } from 'lucide-react';
 import { useApp } from '@/components/store';
+import { isResigned } from '@/lib/resign';
 import { Badge, Confirm, Empty, Field, Modal, PageHeader, Spinner, useToast } from '@/components/ui';
 import { api, fmtDate } from '@/lib/client';
 import { AUTO_REPLY_TEXT, VAC_STATUS_LABEL, needsAutoReply, vacationDays, upcomingVacations, type VacStatus } from '@/lib/vacations';
@@ -51,7 +52,7 @@ function RequestModal({ onClose, onSaved }: { onClose: () => void; onSaved: () =
   const { me, data } = useApp(); const toast = useToast(); const [busy, setBusy] = useState(false);
   const [f, setF] = useState({ start_date: '', end_date: '', replacement_id: '', notes: '', location: '' }); const [ack, setAck] = useState(false);
   const days = vacationDays(f.start_date, f.end_date); const auto = needsAutoReply(days);
-  const people = data.employees.filter((e) => e.id !== me.employee_id).sort((a, b) => a.name.localeCompare(b.name));
+  const people = data.employees.filter((e) => e.id !== me.employee_id && !isResigned(e)).sort((a, b) => a.name.localeCompare(b.name));
   const set = (k: keyof typeof f, v: string) => setF((x) => ({ ...x, [k]: v }));
   const save = async () => {
     if (!f.start_date || !f.end_date) { toast('Enter the start day and the end day', 'err'); return; }

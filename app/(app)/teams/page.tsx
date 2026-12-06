@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, FileDown, FileSpreadsheet, UserCog } from 'lucide-react';
 import { useApp } from '@/components/store';
+import { isResigned } from '@/lib/resign';
 import { FilterBar, filtersToText } from '@/components/FilterBar';
 import { AssignModal } from '@/components/AssignModal';
 import { ProjectDetail } from '@/components/ProjectDetail';
@@ -27,14 +28,14 @@ export default function TeamsPage() {
 
   // Department Manager → BIM Manager → BIM Coordinator → Projects
   const teams = useMemo(() => {
-    const heads = data.employees.filter((e) => data.assignments.some((a) => a.employee_id === e.id && a.role === 'manager' && ids.has(a.project_id)) || (e.job_category === 'bim_manager' && e.reports_to === dm?.id));
+    const heads = data.employees.filter((e) => !isResigned(e)).filter((e) => data.assignments.some((a) => a.employee_id === e.id && a.role === 'manager' && ids.has(a.project_id)) || (e.job_category === 'bim_manager' && e.reports_to === dm?.id));
     return heads.map((m) => {
       const myProjects = [...new Set(data.assignments.filter((a) => a.employee_id === m.id && a.role === 'manager' && ids.has(a.project_id)).map((a) => a.project_id))].map((id) => pById.get(id)!).filter(Boolean);
       const coordIds = new Set<string>();
       for (const p of myProjects) for (const a of data.assignments) if (a.project_id === p.id && a.role === 'coordinator') coordIds.add(a.employee_id);
       const coordinators = [...coordIds].map((cid) => ({ c: emp.get(cid)!, projects: myProjects.filter((p) => data.assignments.some((a) => a.project_id === p.id && a.employee_id === cid && a.role === 'coordinator')) })).filter((x) => x.c);
       const noCoord = myProjects.filter((p) => !data.assignments.some((a) => a.project_id === p.id && a.role === 'coordinator'));
-      const reports = data.employees.filter((e) => e.reports_to === m.id);
+      const reports = data.employees.filter((e) => e.reports_to === m.id && !isResigned(e));   /* resigned people are not team members any more */
       return { m, myProjects, coordinators, noCoord, reports, stat: stats.find((s) => s.employee.id === m.id && s.role === 'manager') };
     }).sort((a, b) => b.myProjects.length - a.myProjects.length);
   }, [data, ids, emp, pById, dm, stats]);

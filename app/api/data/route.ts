@@ -5,6 +5,7 @@ import { canSeeTab, isTabRestricted } from '@/lib/tabs';
 export const dynamic = 'force-dynamic';
 export async function GET() {
   return handle(async () => { const me = await requireUser(); const data = await loadDataset();
+    if (me.role !== 'admin') data.employees = data.employees.map((e) => ({ ...e, resign_note: null }));   /* the resignation note is for administrators only */
     if (isTabRestricted(me)) { // a limited read-only user only receives the data of the tabs he may open
       const any = (...t: string[]) => t.some((x) => canSeeTab(me, x));
       if (!any('/tasks')) { data.tasks = []; data.task_areas = []; }
