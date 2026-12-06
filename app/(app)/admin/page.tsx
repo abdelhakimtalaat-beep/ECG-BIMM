@@ -161,7 +161,7 @@ function Factors() {
   const { data, refresh } = useApp(); const toast = useToast();
   const [f, setF] = useState<Factors>(() => JSON.parse(JSON.stringify(data.settings.factors)));
   const [nw, setNw] = useState<Record<string, { n: string; v: string }>>({});
-  const save = async (next: Factors) => { try { await api('/api/settings', { method: 'PUT', body: { factors: next } }); setF(next); toast('Workload factors saved. All workloads are recalculated.'); await refresh(); } catch (e: any) { toast(e.message, 'err'); } };
+  const save = async (next: Factors) => { try { await api('/api/settings', { method: 'PUT', body: { factors: next } }); setF(next); toast('Workload factors saved. All workloads are recalculated.'); refresh(); } catch (e: any) { toast(e.message, 'err'); } };
   const setVal = (g: string, k: string, v: string) => setF({ ...f, [g]: { ...f[g as keyof Factors], [k]: v === '' ? ('' as any) : Number(v) } });
   const remove = (g: string, k: string) => { const { [k]: _, ...rest } = f[g as keyof Factors]; setF({ ...f, [g]: rest }); };
   const add = (g: string) => { const x = nw[g]; if (!x?.n.trim() || x.v === '' || isNaN(Number(x.v))) return toast('Enter a name and a number', 'err'); if (x.n.trim() in f[g as keyof Factors]) return toast('That option already exists', 'err'); setF({ ...f, [g]: { ...f[g as keyof Factors], [x.n.trim()]: Number(x.v) } }); setNw({ ...nw, [g]: { n: '', v: '' } }); };
@@ -169,7 +169,7 @@ function Factors() {
   const [ns, setNs] = useState({ n: '', v: '' });
   const stBad = Object.keys(st).length === 0;
   const addSt = () => { const n = ns.n.trim(); if (!n) return toast('Enter a stage name', 'err'); if (n in st) return toast('That stage already exists', 'err'); setSt({ ...st, [n]: ns.v }); setNs({ n: '', v: '' }); };
-  const saveSt = async () => { try { await api('/api/settings', { method: 'PUT', body: { stage_factors: Object.fromEntries(Object.entries(st).map(([k, v]) => [k, Number(v) || 0])) } }); toast('Stage factor saved'); await refresh(); } catch (e: any) { toast(e.message, 'err'); } };
+  const saveSt = async () => { try { await api('/api/settings', { method: 'PUT', body: { stage_factors: Object.fromEntries(Object.entries(st).map(([k, v]) => [k, Number(v) || 0])) } }); toast('Stage factor saved'); refresh(); } catch (e: any) { toast(e.message, 'err'); } };
   const bad = FACTOR_GROUPS.some((g) => Object.values(f[g]).some((v) => typeof v !== 'number' || isNaN(v) || v < 0));
   return (
     <div className="space-y-4">

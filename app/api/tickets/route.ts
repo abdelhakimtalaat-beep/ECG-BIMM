@@ -3,6 +3,7 @@ import { handle, json, ok } from '@/lib/api';
 import { ApiError, requireTab } from '@/lib/auth';
 import { audit, one, q, tx } from '@/lib/db';
 import { adminsOf, mailAdmins, mailTicket } from '@/lib/ticketMail';
+import { later } from '@/lib/notify';
 import { bimProjectId } from '@/lib/ticketTasks';
 import { routeRecipients } from '@/lib/ticketRouting';
 import { actorOf } from '@/lib/ticketAccess';
@@ -45,10 +46,10 @@ export async function POST(req: Request) {
     });
     const row = { ticket_no: t.ticket_no, ticket_type: b.ticket_type.trim(), title: b.title.trim(), project_name: projectName, software: b.software.trim(), priority: b.priority.trim(), problem: b.problem.trim() };
     const adminIds = new Set((await adminsOf()).map((a) => a.id));
-    await Promise.all(to.filter((x) => !adminIds.has(x.id)).map((x) => mailTicket(x, row, { kind: 'incoming', by: who, others: to.filter((y) => y.id !== x.id).map((y) => y.name) })));
-    const admins = await mailAdmins(row, { kind: 'new', by: who, routedTo: to.map((x) => x.name), type: b.ticket_type.trim() }, me.id);   /* the engineers and the Administrators are told; the sender gets a receipt */
-    const receipt = await mailTicket({ email: me.email, name: who }, row, { kind: 'received' });
-    await Promise.all(watchers.map((e) => mailTicket({ email: e, name: e.split('@')[0] }, row, { kind: 'watching', by: who })));
+    later(() => Promise.all(to.filter((x) => !adminIds.has(x.id)).map((x) => mailTicket(x, row, { kind: 'incoming', by: who, others: to.filter((y) => y.id !== x.id).map((y) => y.name) }))));
+    const admins = later(() => mailAdmins(row, { kind: 'new', by: who, routedTo: to.map((x) => x.name), type: b.ticket_type.trim() }, me.id));   /* the engineers and the Administrators are told; the sender gets a receipt */
+    const receipt = later(() => mailTicket({ email: me.email, name: who }, row, { kind: 'received' }));
+    later(() => Promise.all(watchers.map((e) => mailTicket({ email: e, name: e.split('@')[0] }, row, { kind: 'watching', by: who }))));
     return ok({ id: t.id, ticket_no: t.ticket_no, watchers: watchers.length, routed: to.map((x) => x.name), mail: { admins, receipt } }, 201);
   });
 }

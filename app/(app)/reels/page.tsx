@@ -55,7 +55,7 @@ export default function ReelsPage() {
     autoTable(doc, { startY: 66, head: [['Day', 'Date', 'Topic', 'Software', 'Speaker', 'Status']], body: reels.map((r) => [r.weekday, fmtDate(r.session_date), r.topic ?? '', r.software ?? '', r.presenter_name, r.status]), styles: { fontSize: 8 }, headStyles: { fillColor: [15, 85, 168] }, alternateRowStyles: { fillColor: [238, 245, 253] } });
     doc.save('ecg-bim-reels.pdf');
   };
-  const quick = async (r: Reel, patch: Partial<Reel>) => { try { await api(`/api/reels/${r.id}`, { method: 'PATCH', body: patch }); await refresh(); } catch (e: any) { toast(e.message, 'err'); } };
+  const quick = async (r: Reel, patch: Partial<Reel>) => { try { await api(`/api/reels/${r.id}`, { method: 'PATCH', body: patch }); refresh(); } catch (e: any) { toast(e.message, 'err'); } };
 
   const presenterData: Datum[] = Object.entries(stats.byPresenter).map(([k, v]) => ({ key: k, name: k, value: v }));
   const topicData = Object.entries(stats.byTopic).map(([k, v]) => ({ key: k, name: k, value: v }));
@@ -124,7 +124,7 @@ function ReelForm({ init, admin, isAdm, onClose, onSaved }: { init: Partial<Reel
     try {
       const body = { employee_id: f.employee_id || null, presenter_code: f.presenter_code || null, presenter_name: f.presenter_name, session_date: f.session_date, weekday: f.weekday || wd, topic: f.topic || null, software: f.software || null, status: f.status, notes: f.notes || null, link: f.link || null };
       const r: any = isNew ? await api('/api/reels', { body }) : await api(`/api/reels/${init.id}`, { method: 'PATCH', body });
-      toast(r?.mail === 'sent' ? 'Saved — speaker notified by e-mail' : r?.mail === 'failed' ? 'Saved, but the e-mail could not be sent' : r?.mail === 'off' ? 'Saved — e-mail notifications are not set up yet (SMTP_USER / SMTP_PASS)' : 'Saved'); onSaved();
+      toast((r?.mail === 'sent' || r?.mail === 'queued') ? 'Saved — speaker notified by e-mail' : r?.mail === 'failed' ? 'Saved, but the e-mail could not be sent' : r?.mail === 'off' ? 'Saved — e-mail notifications are not set up yet (SMTP_USER / SMTP_PASS)' : 'Saved'); onSaved();
     } catch (e: any) { toast(e.message, 'err'); }
   };
   const d = !admin;

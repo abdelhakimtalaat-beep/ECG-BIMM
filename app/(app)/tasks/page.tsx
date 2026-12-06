@@ -48,7 +48,7 @@ export default function TasksPage() {
   const shown = groups.filter((m) => who === 'all' || m.id === who);
   const toggle = (id: string) => setOpen((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const visible = (t: Task) => (status === 'all' || (status === 'overdue' ? isOverdue(t, today) : t.status === status)) && (assignee === 'all' || (assignee === 'none' ? !t.assignee_id : t.assignee_id === assignee));
-  const call = async (fn: () => Promise<any>, msg?: string) => { try { await fn(); if (msg) toast(msg); await refresh(); } catch (e: any) { toast(e.message, 'err'); } };
+  const call = async (fn: () => Promise<any>, msg?: string) => { try { await fn(); if (msg) toast(msg); refresh(); } catch (e: any) { toast(e.message, 'err'); } };
 
   return (
     <div className="space-y-4">
@@ -119,10 +119,10 @@ export default function TasksPage() {
           </section>);
       })}
 
-      {teamForm && <TeamForm init={teamForm} onClose={() => setTeamForm(null)} onDone={async () => { setTeamForm(null); await refresh(); }} />}
+      {teamForm && <TeamForm init={teamForm} onClose={() => setTeamForm(null)} onDone={async () => { setTeamForm(null); refresh(); }} />}
       <Confirm open={!!delTeam} title="Delete team" message={`Delete team "${delTeam?.name}" with its projects and ${tasks.filter((t) => areas.some((a) => a.id === t.area_id && a.team_id === delTeam?.id)).length} task(s)?`} confirmLabel="Delete" danger onClose={() => setDelTeam(null)} onConfirm={() => { const t = delTeam!; setDelTeam(null); call(() => api(`/api/teams/${t.id}`, { method: 'DELETE' }), 'Team deleted'); }} />
-      {addArea && <AddArea group={addArea} onClose={() => setAddArea(null)} onDone={async () => { setAddArea(null); await refresh(); }} />}
-      {taskForm && <TaskForm {...taskForm} onClose={() => setTaskForm(null)} onDone={async () => { setTaskForm(null); await refresh(); }} />}
+      {addArea && <AddArea group={addArea} onClose={() => setAddArea(null)} onDone={async () => { setAddArea(null); refresh(); }} />}
+      {taskForm && <TaskForm {...taskForm} onClose={() => setTaskForm(null)} onDone={async () => { setTaskForm(null); refresh(); }} />}
       {delTask?.series_id && <Modal open onClose={() => setDelTask(null)} title="Delete repeating task" footer={<button className="btn-secondary" onClick={() => setDelTask(null)}>Cancel</button>}>
         <p className="mb-3 text-sm">"{delTask.title}" repeats. What do you want to delete?</p>
         <div className="flex flex-col gap-2">{([['', 'Only this task'], ['following', 'This task and the following ones'], ['all', 'All tasks of the series']] as const).map(([scope, label]) => <button key={scope} className={scope === 'all' ? 'btn-danger' : 'btn-secondary'} onClick={() => { const t = delTask!; setDelTask(null); call(() => api(`/api/tasks/${t.id}${scope ? `?scope=${scope}` : ''}`, { method: 'DELETE' }), 'Deleted'); }}>{label}</button>)}</div></Modal>}
@@ -161,7 +161,7 @@ function TaskForm({ area_id, task, onClose, onDone }: { area_id: string; task?: 
   const DAYS: [string, number][] = [['Sat', 6], ['Sun', 0], ['Mon', 1], ['Tue', 2], ['Wed', 3], ['Thu', 4], ['Fri', 5]];
   const save = async () => {
     const body = { building_no: f.building_no.trim() || null, comment: f.comment.trim() || null, title, start_date: f.start_date || null, due_date: f.due_date || null, assignee_id: f.assignee_id || null, status: f.status };
-    try { const r: any = task ? await api(`/api/tasks/${task.id}`, { method: 'PATCH', body }) : await api('/api/tasks', { body: { ...body, area_id, repeat: rep ? { freq, weekdays: [...days], until } : null } }); if (r?.count) { toast(`${r.count} repeating tasks added${r.mail === 'sent' ? '; the assignee was notified of the first one' : ''}`); onDone(); return; } toast(r?.mail === 'sent' ? 'Saved — assignee notified by e-mail' : r?.mail === 'failed' ? 'Saved, but the e-mail could not be sent' : r?.mail === 'off' ? 'Saved — e-mail notifications are not set up yet (SMTP_USER / SMTP_PASS)' : r?.mail === 'skipped' ? 'Saved — no e-mail sent (no assignee, or the assignee has no e-mail address)' : 'Saved'); onDone(); } catch (e: any) { toast(e.message, 'err'); }
+    try { const r: any = task ? await api(`/api/tasks/${task.id}`, { method: 'PATCH', body }) : await api('/api/tasks', { body: { ...body, area_id, repeat: rep ? { freq, weekdays: [...days], until } : null } }); if (r?.count) { toast(`${r.count} repeating tasks added${(r.mail === 'sent' || r.mail === 'queued') ? '; the assignee was notified of the first one' : ''}`); onDone(); return; } toast((r?.mail === 'sent' || r?.mail === 'queued') ? 'Saved — assignee notified by e-mail' : r?.mail === 'failed' ? 'Saved, but the e-mail could not be sent' : r?.mail === 'off' ? 'Saved — e-mail notifications are not set up yet (SMTP_USER / SMTP_PASS)' : r?.mail === 'skipped' ? 'Saved — no e-mail sent (no assignee, or the assignee has no e-mail address)' : 'Saved'); onDone(); } catch (e: any) { toast(e.message, 'err'); }
   };
   return <Modal open onClose={onClose} title={task ? 'Edit task' : 'Add task'} footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={!title || bad || needC || repBad} onClick={save}>Save</button></>}>
     <div className="grid grid-cols-2 gap-3">

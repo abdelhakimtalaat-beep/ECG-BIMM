@@ -4,7 +4,7 @@ import { handle, json, ok } from '@/lib/api';
 import { ApiError, requireUser } from '@/lib/auth';
 import { audit, tx } from '@/lib/db';
 import { assertCanAssign } from '@/lib/perm';
-import { projectAssigned, safe } from '@/lib/notify';
+import { projectAssigned, defer } from '@/lib/notify';
 
 export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }) {
   return handle(async () => {
@@ -32,7 +32,7 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
       }
       await audit(c, me.email, 'reassign', 'project', id, `${p.name}: ${b.role} ${before} → ${en}`);
     });
-    const mail = b.employee_id && !prev.includes(b.employee_id) ? await safe(() => projectAssigned(id, b.employee_id!, b.role, me.full_name || me.email, me.email, false)) : 'skipped';
+    const mail = b.employee_id && !prev.includes(b.employee_id) ? defer(() => projectAssigned(id, b.employee_id!, b.role, me.full_name || me.email, me.email, false)) : 'skipped';
     return ok({ mail });
   });
 }

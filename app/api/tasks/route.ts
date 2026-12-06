@@ -3,7 +3,7 @@ import { handle, json, ok } from '@/lib/api';
 import { ApiError, requireUser } from '@/lib/auth';
 import { audit, one } from '@/lib/db';
 import { assertAreaEditor } from '@/lib/taskPerm';
-import { safe, taskInvite } from '@/lib/notify';
+import { defer, taskInvite } from '@/lib/notify';
 import { checkComment, checkDates, taskBody } from '@/lib/taskBody';
 import { REPEAT_MAX, occurrences } from '@/lib/taskRepeat';
 import { tx } from '@/lib/db';
@@ -28,12 +28,12 @@ export async function POST(req: Request) {
       const series = crypto.randomUUID(); const ids: string[] = [];
       await tx(async (c) => { for (let i = 0; i < occ.length; i++) ids.push((await c.query('insert into tasks(area_id,title,start_date,due_date,assignee_id,status,comment,building_no,created_by,series_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id', [b.area_id, b.title, occ[i].start, occ[i].due, b.assignee_id, i === 0 ? b.status : 'Not Started', b.comment, b.building_no, me.email, series])).rows[0].id); });
       await audit(null, me.email, 'create', 'task', ids[0], `Repeating task "${b.title}" added to ${a.pname}: ${occ.length} tasks`);
-      const mail = await safe(() => taskInvite({ id: ids[0], area_id: b.area_id, title: b.title, start_date: occ[0].start, due_date: occ[0].due, status: b.status, assignee_id: b.assignee_id, comment: b.comment, building_no: b.building_no }, me.full_name || me.email));   /* one invitation for the first occurrence only */
+      const mail = defer(() => taskInvite({ id: ids[0], area_id: b.area_id, title: b.title, start_date: occ[0].start, due_date: occ[0].due, status: b.status, assignee_id: b.assignee_id, comment: b.comment, building_no: b.building_no }, me.full_name || me.email));   /* one invitation for the first occurrence only */
       return ok({ id: ids[0], count: occ.length, mail }, 201);
     }
     const r = await one<{ id: string }>('insert into tasks(area_id,title,start_date,due_date,assignee_id,status,comment,building_no,created_by) values($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id', [b.area_id, b.title, b.start_date, b.due_date, b.assignee_id, b.status, b.comment || null, b.building_no, me.email]);
     await audit(null, me.email, 'create', 'task', r!.id, `Task "${b.title}" added to ${a.pname}`);
-    const mail = await safe(() => taskInvite({ id: r!.id, area_id: b.area_id, title: b.title, start_date: b.start_date, due_date: b.due_date, status: b.status, assignee_id: b.assignee_id, comment: b.comment, building_no: b.building_no }, me.full_name || me.email));
+    const mail = defer(() => taskInvite({ id: r!.id, area_id: b.area_id, title: b.title, start_date: b.start_date, due_date: b.due_date, status: b.status, assignee_id: b.assignee_id, comment: b.comment, building_no: b.building_no }, me.full_name || me.email));
     return ok({ id: r!.id, mail }, 201);
   });
 }

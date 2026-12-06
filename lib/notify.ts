@@ -1,10 +1,11 @@
 // E-mail notifications with calendar invitations (.ics) for tasks and BIM Reels. Never blocks or fails the request.
+import { after } from 'next/server';
 import { one } from './db';
 import { buildIcs } from './ics';
 import { mailEnabled, sendMail } from './mailer';
 import { assignedMail } from './projectMail';
 
-export type MailResult = 'sent' | 'skipped' | 'failed' | 'off';
+export type MailResult = 'sent' | 'skipped' | 'failed' | 'off' | 'queued';
 const DOMAIN = 'ecg-bim-portal';
 const organizer = () => ({ email: process.env.SMTP_USER ?? '', name: process.env.SMTP_FROM_NAME ?? 'ECG BIM Portal' });
 
@@ -12,6 +13,9 @@ export async function safe(fn: () => Promise<boolean>): Promise<MailResult> {
   if (!mailEnabled()) return 'off';
   try { return (await fn()) ? 'sent' : 'skipped'; } catch (e: any) { console.error('mail failed:', e?.message); return 'failed'; }
 }
+/** Sends the e-mail AFTER the answer went back to the browser, so the window closes at once (an e-mail takes seconds). Result: 'queued' (or 'off' when mail is not set up). A failure is only written to the server log. */
+export function defer(fn: () => Promise<boolean>): MailResult { if (!mailEnabled()) return 'off'; after(async () => { await safe(fn); }); return 'queued'; }
+export function later(fn: () => Promise<unknown>): MailResult { if (!mailEnabled()) return 'off'; after(async () => { try { await fn(); } catch (e: any) { console.error('mail failed:', e?.message); } }); return 'queued'; }
 const person = (id: string | null) => (id ? one<{ name: string; email: string | null }>('select name,email from employees where id=$1', [id]) : Promise.resolve(null));
 const nowSeq = () => Math.floor(Date.now() / 1000);
 

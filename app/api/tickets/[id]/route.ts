@@ -3,6 +3,7 @@ import { handle, json, ok } from '@/lib/api';
 import { ApiError, requireTab } from '@/lib/auth';
 import { audit, one, q, tx } from '@/lib/db';
 import { adminsOf, loadImage, mailAdmins, mailReviewers, mailTicket, mailWatchers, watchersOf } from '@/lib/ticketMail';
+import { later } from '@/lib/notify';
 import { orgPeople, routeRecipients } from '@/lib/ticketRouting';
 import { employeeOfUser, setTicketTaskStatus, syncTicketTask, ticketTask } from '@/lib/ticketTasks';
 import { actorOf } from '@/lib/ticketAccess';
@@ -52,7 +53,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       if (!e) throw new ApiError(400, 'Choose a person from the org chart who has a portal account');
       if (e.id === t.requester_id) throw new ApiError(400, 'You cannot hand the ticket to the person who sent it');
       await tx(async (c) => { await c.query(`update tickets set assignee_id=$2, assignee_name=$3, assigned_at=now(), status='Assigned', draft_answer=null, draft_image_id=null, draft_by=null, draft_at=null, updated_at=now() where id=$1`, [id, e.id, e.name]); await c.query(`insert into ticket_recipients(ticket_id,user_id) values($1,$2) on conflict do nothing`, [id, e.id]); await ev(c, `Handed over to ${e.name}`, b.note || null, false); await audit(c, me0.email, 'update', 'ticket', id, `Query TS-${t.ticket_no} handed over to ${e.name}`); });
-      mail = await mailTicket({ email: e.email, name: e.name }, mailRow(t), { kind: 'assigned', by: who });
+      mail = later(() => mailTicket({ email: e.email, name: e.name }, mailRow(t), { kind: 'assigned', by: who }));
       task = await asTask(e.id, await employeeOfUser(e.id));   /* it appears in his tasks (In Progress) under the project */
     } else if (b.action === 'take') {
       if (!canAnswer(me, t)) throw new ApiError(403, 'You cannot take this ticket now');
@@ -63,36 +64,36 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       const img = await okImage(b.image_id, t, me0.email);
       const takes = !t.assignee_id && !isAdmin(me);   /* the first engineer who solves it becomes the owner of the ticket */
       await tx(async (c) => { await c.query(`update tickets set draft_answer=$2, draft_image_id=$3, draft_by=$4, draft_at=now(), status='Answered', assignee_id=case when $5 then $6::uuid else assignee_id end, assignee_name=case when $5 then $4 else assignee_name end, updated_at=now() where id=$1`, [id, b.text, img, who, takes, me.id]); await ev(c, 'Final solution sent for review', null, true); await audit(c, me0.email, 'update', 'ticket', id, `Query TS-${t.ticket_no} answered (waiting for review)`); });
-      mail = await mailReviewers(mailRow(t), { kind: 'review', by: who }, me.id);
+      mail = later(() => mailReviewers(mailRow(t), { kind: 'review', by: who }, me.id));
     } else if (b.action === 'return') {
       if (!canReturn(me, t)) throw new ApiError(403, 'Only an answered query can be returned to the engineer');
       await tx(async (c) => { await c.query(`update tickets set status='Assigned', updated_at=now() where id=$1`, [id]); await ev(c, 'Returned to the engineer', b.note, true); await audit(c, me0.email, 'update', 'ticket', id, `Query TS-${t.ticket_no} returned to ${t.assignee_name}`); });
       const e = await one<{ email: string; name: string }>(`select email, coalesce(full_name,email) as name from users where id=$1`, [t.assignee_id]);
-      mail = await mailTicket(e, mailRow(t), { kind: 'returned', by: who, note: b.note });
+      mail = later(() => mailTicket(e, mailRow(t), { kind: 'returned', by: who, note: b.note }));
     } else if (b.action === 'resolve') {
       if (!canResolve(me, t)) throw new ApiError(403, 'Only the Administrator can confirm the answer');
       const img = await okImage(b.image_id, t, me0.email); const resolver: string = t.status === 'Answered' && t.draft_by ? t.draft_by : who;   /* the engineer who wrote it; the person who confirms is the reviewer */
       await tx(async (c) => { await c.query(`update tickets set final_answer=$2, final_image_id=$3, resolved_by=$4, final_by=$5, resolved_at=now(), status='Resolved', updated_at=now() where id=$1`, [id, b.text, img, who, resolver]); await ev(c, 'Solution sent to the requester', null, false); await audit(c, me0.email, 'update', 'ticket', id, `Query TS-${t.ticket_no} resolved and answer e-mailed to ${t.requester_email}`); });
       const image = await loadImage(img); await setTicketTaskStatus(id, 'Completed');
-      mail = await mailTicket({ email: t.requester_email, name: t.requester_name }, mailRow(t), { kind: 'resolved', answer: b.text, hasImage: !!img, resolvedBy: resolver, reviewedBy: who }, image);
-      await mailWatchers(id, mailRow(t), { kind: 'resolved', answer: b.text, hasImage: !!img, resolvedBy: resolver, reviewedBy: who, watcherOf: t.requester_name }, [t.requester_email], image);   /* the ticket is closed: the watchers get the solution once */
+      mail = later(() => mailTicket({ email: t.requester_email, name: t.requester_name }, mailRow(t), { kind: 'resolved', answer: b.text, hasImage: !!img, resolvedBy: resolver, reviewedBy: who }, image));
+      later(() => mailWatchers(id, mailRow(t), { kind: 'resolved', answer: b.text, hasImage: !!img, resolvedBy: resolver, reviewedBy: who, watcherOf: t.requester_name }, [t.requester_email], image));   /* the ticket is closed: the watchers get the solution once */
     } else if (b.action === 'watchers') {
       if (!canWatch(me, t)) throw new ApiError(403, 'The watchers can be changed by the requester while the ticket is open');
       const bad = validateWatchers(b.watchers); if (bad) throw new ApiError(400, bad);
       const want = parseWatchers(b.watchers).emails.filter((e) => e !== String(t.requester_email).toLowerCase()); const had = await watchersOf(id); const added = want.filter((e) => !had.includes(e)); const removed = had.filter((e) => !want.includes(e));
       await tx(async (c) => { for (const e of removed) await c.query('delete from ticket_watchers where ticket_id=$1 and email=$2', [id, e]); for (const e of added) await c.query('insert into ticket_watchers(ticket_id,email,added_by) values($1,$2,$3) on conflict do nothing', [id, e, who]);
         if (added.length || removed.length) { await ev(c, 'Watchers changed', [added.length ? `Added: ${added.join(', ')}` : '', removed.length ? `Removed: ${removed.join(', ')}` : ''].filter(Boolean).join(' · '), false); await audit(c, me0.email, 'update', 'ticket', id, `Query TS-${t.ticket_no} watchers changed`); } });
-      const res = await Promise.all(added.map((e) => mailTicket({ email: e, name: e.split('@')[0] }, mailRow(t), { kind: 'watching', by: who }))); mail = res.includes('sent') ? 'sent' : res.includes('failed') ? 'failed' : res.includes('off') ? 'off' : 'skipped';
+      mail = added.length ? later(() => Promise.all(added.map((e) => mailTicket({ email: e, name: e.split('@')[0] }, mailRow(t), { kind: 'watching', by: who })))) : 'skipped';
     } else {
       if (!canReopen(me, t)) throw new ApiError(403, 'Only the requester, the receiver, a reviewer or the Administrator can reopen a resolved ticket');
       const to = await routeRecipients(t.ticket_type, t.project_id, t.requester_id); const single = to.length === 1 ? to[0] : null;
       await tx(async (c) => { await c.query(`delete from ticket_recipients where ticket_id=$1`, [id]); for (const x of to) await c.query(`insert into ticket_recipients(ticket_id,user_id) values($1,$2) on conflict do nothing`, [id, x.id]);
         await c.query(`update tickets set status=$2, assignee_id=$3, assignee_name=$4, updated_at=now() where id=$1`, [id, to.length ? 'Assigned' : 'New', single?.id ?? null, single?.name ?? null]); await ev(c, 'Reopened', b.note, false); await audit(c, me0.email, 'update', 'ticket', id, `Query TS-${t.ticket_no} reopened`); });
       const adminIds = new Set((await adminsOf()).map((a) => a.id));
-      await Promise.all(to.filter((x) => !adminIds.has(x.id) && x.id !== me.id).map((x) => mailTicket(x, mailRow(t), { kind: 'reopened', by: who, note: b.note })));
+      later(() => Promise.all(to.filter((x) => !adminIds.has(x.id) && x.id !== me.id).map((x) => mailTicket(x, mailRow(t), { kind: 'reopened', by: who, note: b.note }))));
       await setTicketTaskStatus(id, 'In Progress');
-      await mailWatchers(id, mailRow(t), { kind: 'reopened', by: who, note: b.note });
-      mail = await mailAdmins(mailRow(t), { kind: 'reopened', by: who, note: b.note }, me.id);
+      later(() => mailWatchers(id, mailRow(t), { kind: 'reopened', by: who, note: b.note }));
+      mail = later(() => mailAdmins(mailRow(t), { kind: 'reopened', by: who, note: b.note }, me.id));
     }
     return ok({ mail, task });
   });

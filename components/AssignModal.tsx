@@ -16,7 +16,7 @@ export function AssignModal({ projectId, onClose }: { projectId: string; onClose
   const [add, setAdd] = useState({ role: 'coordinator', employee_id: '', pkg: '' });
   const [conf, setConf] = useState<null | { kind: 'remove'; id: string; label: string } | { kind: 'replace'; role: 'manager' | 'coordinator'; from: string; to: string }>(null);
   const eligible = (role: string) => data.employees.filter((e) => e.active && (role === 'manager' ? ['bim_manager', 'department_manager'].includes(e.job_category) : true));
-  const run = async (fn: () => Promise<any>, ok: string) => { try { await fn(); toast(ok); setConf(null); await refresh(); } catch (e: any) { toast(e.message, 'err'); setConf(null); } };
+  const run = async (fn: () => Promise<any>, ok: string) => { try { await fn(); toast(ok); setConf(null); refresh(); } catch (e: any) { toast(e.message, 'err'); setConf(null); } };
 
   return (
     <Modal open onClose={onClose} wide title={`Assignments — ${p.project_no ? p.project_no + ' · ' : ''}${p.name}`} footer={<button className="btn-secondary" onClick={onClose}>Close</button>}>

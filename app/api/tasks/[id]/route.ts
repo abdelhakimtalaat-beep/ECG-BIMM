@@ -3,7 +3,7 @@ import { handle, json, ok } from '@/lib/api';
 import { ApiError, requireUser } from '@/lib/auth';
 import { audit, one, q } from '@/lib/db';
 import { assertAreaEditor } from '@/lib/taskPerm';
-import { safe, taskCancel, taskInvite } from '@/lib/notify';
+import { defer, taskCancel, taskInvite } from '@/lib/notify';
 import { checkComment, checkDates, taskBody } from '@/lib/taskBody';
 
 const load = async (id: string) => {
@@ -28,7 +28,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     await audit(null, me.email, b.status && b.status !== cur.status ? 'status' : 'update', 'task', id, b.status && b.status !== cur.status ? `Task "${cur.title}": ${cur.status} → ${b.status}` : `Edited task "${cur.title}"`);
     const next = { ...cur, ...b } as any;
     const by = me.full_name || me.email;
-    const mail = await safe(async () => {
+    const mail = defer(async () => {
       let sent = false;
       if ('assignee_id' in b && cur.assignee_id && cur.assignee_id !== next.assignee_id) sent = await taskCancel({ id, area_id: cur.area_id, title: cur.title, start_date: cur.sd, due_date: cur.dd, assignee_id: cur.assignee_id, comment: cur.comment }, cur.assignee_id);
       const inv = await taskInvite({ id, area_id: cur.area_id, title: next.title, start_date: 'start_date' in b ? b.start_date! : cur.sd, due_date: 'due_date' in b ? b.due_date! : cur.dd, status: next.status, assignee_id: next.assignee_id, comment: next.comment, building_no: next.building_no }, by);
@@ -50,7 +50,7 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }
       removed = r.length;
     } else await q('delete from tasks where id=$1', [id]);
     await audit(null, me.email, 'delete', 'task', id, removed > 1 ? `Deleted ${removed} tasks of the repeating task "${cur.title}"` : `Deleted task "${cur.title}"`);
-    const mail = await safe(() => taskCancel({ id, area_id: cur.area_id, title: cur.title, start_date: cur.sd, due_date: cur.dd, assignee_id: cur.assignee_id, comment: cur.comment }, cur.assignee_id));
+    const mail = defer(() => taskCancel({ id, area_id: cur.area_id, title: cur.title, start_date: cur.sd, due_date: cur.dd, assignee_id: cur.assignee_id, comment: cur.comment }, cur.assignee_id));
     return ok({ mail, removed });
   });
 }
