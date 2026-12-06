@@ -7,6 +7,7 @@ import { later } from '@/lib/notify';
 import { orgPeople, routeRecipients } from '@/lib/ticketRouting';
 import { employeeOfUser, setTicketTaskStatus, syncTicketTask, ticketTask } from '@/lib/ticketTasks';
 import { actorOf } from '@/lib/ticketAccess';
+import { requireProfile } from '@/lib/profileServer';
 import { isInvolved, canAnswer, canAssign, canReopen, canResolve, canReturn, canView, canWatch, isAdmin, isReviewer, parseWatchers, showDraft, validateWatchers } from '@/lib/tickets';
 
 export const dynamic = 'force-dynamic';
@@ -43,6 +44,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   return handle(async () => {
     const me0 = await requireTab('/troubleshooting'); const me = await actorOf(me0); const id = uuid.parse((await ctx.params).id); const b = act.parse(await json(req)); const t = await load(id, me.id);
     if (me0.is_guest && !['reopen', 'watchers'].includes(b.action)) throw new ApiError(403, 'This is not available with general access');   /* a guest only follows his own tickets */
+    if (b.action === 'reopen') await requireProfile(me0);   /* reopening sends a message: a required profile must be complete */
     if (!canView(me, t)) throw new ApiError(403, 'You cannot open this query'); const who = me0.full_name || me0.email;
     const ev = (c: any, action: string, note: string | null, internal: boolean) => c.query('insert into ticket_events(ticket_id,by_name,action,note,internal) values($1,$2,$3,$4,$5)', [id, who, action, note, internal]);
     let mail: string = 'skipped'; let task = '';

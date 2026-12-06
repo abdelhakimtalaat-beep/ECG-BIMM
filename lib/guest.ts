@@ -30,6 +30,7 @@ const EXPORT_TABS: Record<string, string[]> = { projects: ['/projects', '/teams'
 export function guestApiAllowed(method: string | null, path: string | null, tabs: string[], downloads = false, model = true): boolean {   /* model: may a guest open the 3D view of a project? (the Administrator switches it) */
   if (!method || !path) return false; const p = path.replace(/^\/api\//, '').replace(/\/+$/, '');
   if (p === 'auth/logout' || p === 'auth/guest-password') return method === 'POST';
+  if (p === 'profile') return method === 'GET' || method === 'PUT';   /* every guest reads and saves his OWN profile (needed before he sends a ticket, an idea or a message) */
   if (downloads && method === 'POST') { const m = p.match(/^export\/(projects|reels|workload)$/); return !!m && EXPORT_TABS[m[1]].some((t) => tabs.includes(t)); }
   if (tabs.includes('/troubleshooting')) {   /* BIM Ticket: a guest sends tickets and follows his own (what he may do with a ticket is decided by the ticket rules, he can only reopen and add watchers) */
     if (p === 'tickets') return method === 'GET' || method === 'POST';

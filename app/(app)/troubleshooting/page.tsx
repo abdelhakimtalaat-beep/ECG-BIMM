@@ -1,14 +1,18 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ImagePlus, Plus, Trash2 } from 'lucide-react';
+import Link from 'next/link';
 import { useApp } from '@/components/store';
+import { useProfile } from '@/components/profile';
 import { Badge, Confirm, Empty, Field, Modal, PageHeader, SearchBox, Spinner, useToast } from '@/components/ui';
 import { api, fmtDateTime } from '@/lib/client';
 import { PRIORITIES, SOFTWARE, STATUS_LABEL, TICKET_STATUSES, TICKET_TYPES, RD_LABEL, canAnswer, canAssign, canReopen, canResolve, canReturn, isAdmin, isBimType, parseWatchers, problemHint, priorityRank, ticketNo, validateNew, validateWatchers } from '@/lib/tickets';
 
 interface Row { id: string; ticket_no: number; ticket_type: string; project_name: string; software: string; title: string; priority: string; status: string; requester_id: string | null; requester_name: string; assignee_id: string | null; assignee_name: string | null; recipient?: boolean; created_at: string; updated_at: string }
-interface Detail extends Row { problem: string; extension: string; mobile: string | null; requester_email: string | null; image_id: string | null; draft_answer?: string | null; draft_image_id?: string | null; draft_by?: string | null; final_answer: string | null; final_image_id: string | null; resolved_by: string | null; final_by?: string | null; resolved_at: string | null; watchers?: string[]; can_watch?: boolean; task?: { status: string; assignee_name: string | null } | null }
+interface Detail extends Row { requester_branch?: string | null; requester_department?: string | null; requester_position?: string | null; problem: string; extension: string; mobile: string | null; requester_email: string | null; image_id: string | null; draft_answer?: string | null; draft_image_id?: string | null; draft_by?: string | null; final_answer: string | null; final_image_id: string | null; resolved_by: string | null; final_by?: string | null; resolved_at: string | null; watchers?: string[]; can_watch?: boolean; task?: { status: string; assignee_name: string | null } | null }
 interface Person { id: string; name: string; job_title: string; job_category: string }
+/** A field filled in automatically from the profile: shown dimmed and cannot be changed here. */
+const DIM = 'input cursor-not-allowed bg-slate-100 text-slate-500 opacity-70';
 const PTONE: Record<string, 'gray' | 'blue' | 'amber' | 'red'> = { Low: 'gray', Medium: 'blue', High: 'amber', Urgent: 'red' };
 const STONE: Record<string, 'gray' | 'blue' | 'amber' | 'green'> = { New: 'gray', Assigned: 'blue', Answered: 'amber', Resolved: 'green' };
 const CAT: Record<string, string> = { department_manager: 'Department Manager', bim_manager: 'BIM Manager', bim_coordinator: 'BIM Coordinator', bim_specialist: 'BIM Specialist', rd_engineer: RD_LABEL, other: 'Other' };
@@ -53,7 +57,7 @@ function ProjectPicker({ projects, value, onChange }: { projects: { id: string; 
 }
 
 export default function TroubleshootingPage() {
-  const { me } = useApp(); const toast = useToast(); const admin = isAdmin(me);
+  const { me } = useApp(); const toast = useToast(); const admin = isAdmin(me); const { ask } = useProfile();
   const [rows, setRows] = useState<Row[] | null>(null); const [status, setStatus] = useState('all'); const [sw, setSw] = useState(''); const [type, setType] = useState(''); const [mine, setMine] = useState(false); const [reviewer, setReviewer] = useState(false); const [q, setQ] = useState(''); const [add, setAdd] = useState(false); const [openId, setOpenId] = useState<string | null>(null);
   const load = useCallback(async () => { try { const r = await api<{ tickets: Row[]; reviewer: boolean }>('/api/tickets'); setRows(r.tickets); setReviewer(r.reviewer); } catch (e: any) { toast(e.message, 'err'); setRows([]); } }, [toast]);
   useEffect(() => { load(); }, [load]);
@@ -62,7 +66,7 @@ export default function TroubleshootingPage() {
   const count = (s: string) => (rows ?? []).filter((t) => t.status === s).length;
   const todo = reviewer ? count('New') + count('Answered') : (rows ?? []).filter((t) => t.status === 'Assigned' && (t.assignee_id === me.id || (!t.assignee_id && t.recipient))).length;
   return (<div className="space-y-4">
-    <PageHeader title="BIM Ticket" subtitle={rows ? `${rows.length} ticket${rows.length === 1 ? '' : 's'}${todo ? ` · ${todo} need${todo === 1 ? 's' : ''} your action` : ''}` : 'Loading…'} actions={<button className="btn-primary" onClick={() => setAdd(true)}><Plus size={16} />New ticket</button>} />
+    <PageHeader title="BIM Ticket" subtitle={rows ? `${rows.length} ticket${rows.length === 1 ? '' : 's'}${todo ? ` · ${todo} need${todo === 1 ? 's' : ''} your action` : ''}` : 'Loading…'} actions={<button className="btn-primary" onClick={() => ask() && setAdd(true)}><Plus size={16} />New ticket</button>} />
     <div className="card flex flex-wrap items-center gap-2 p-3"><SearchBox value={q} onChange={setQ} placeholder="Search tickets" />
       <button onClick={() => setMine(!mine)} aria-pressed={mine} title="Show only the tickets you sent or that were sent to you. Without it you also see every resolved ticket of everybody." className={`rounded-full border px-3 py-1 text-sm ${mine ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}>My tickets only</button>
       <select className="input w-44" value={type} onChange={(e) => setType(e.target.value)} aria-label="Filter by ticket type"><option value="">All types</option>{TICKET_TYPES.map((x) => <option key={x}>{x}</option>)}</select>
@@ -78,8 +82,10 @@ export default function TroubleshootingPage() {
 }
 
 function NewQuery({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
-  const { data } = useApp(); const toast = useToast(); const [busy, setBusy] = useState(false); const [img, setImg] = useState<string | null>(null);
-  const [f, setF] = useState({ project_id: '', ticket_type: '', software: '', title: '', problem: '', priority: '', extension: '', mobile: '' }); const [watch, setWatch] = useState('');
+  const { data, me } = useApp(); const toast = useToast(); const [busy, setBusy] = useState(false); const [img, setImg] = useState<string | null>(null);
+  const pr = useProfile().state; const fromProfile = !!pr?.complete; const pp = pr?.profile;   /* complete profile: name, branch, department, position, extension and mobile are filled in and dimmed (the server takes them from the profile too) */
+  const [f, setF] = useState({ project_id: '', ticket_type: '', software: '', title: '', problem: '', priority: '', extension: fromProfile ? pp!.ext : '', mobile: fromProfile ? pp!.mobile ?? '' : '' }); const [watch, setWatch] = useState('');
+  useEffect(() => { if (fromProfile) setF((x) => ({ ...x, extension: pp!.ext, mobile: pp!.mobile ?? '' })); }, [fromProfile, pp?.ext, pp?.mobile]);   // eslint-disable-line react-hooks/exhaustive-deps
   const projects = useMemo(() => [...data.projects].sort((a, b) => `${a.project_no ?? ''} ${a.name}`.localeCompare(`${b.project_no ?? ''} ${b.name}`, undefined, { numeric: true })), [data.projects]);
   const bim = projects.find((p) => (p.project_no ?? '').trim().toUpperCase() === 'BIM'); const isTool = isBimType(f.ticket_type); const locked = isTool && !!bim;   /* New Tool and New Skill tickets always belong to project BIM */
   const bad = validateNew(f) ?? validateWatchers(watch); const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
@@ -94,8 +100,17 @@ function NewQuery({ onClose, onDone }: { onClose: () => void; onDone: () => void
       <div className="sm:col-span-2"><Field label="Title *"><input className="input" maxLength={200} value={f.title} onChange={set('title')} placeholder="Short summary of the problem" /></Field></div>
       <div className="sm:col-span-2"><Field label="Description *"><textarea rows={5} className="input" maxLength={6000} value={f.problem} onChange={set('problem')} placeholder={problemHint(f.ticket_type)} /></Field></div>
       <Field label="Priority *"><select className="input" value={f.priority} onChange={set('priority')}><option value="">— select the priority —</option>{PRIORITIES.map((p) => <option key={p}>{p}</option>)}</select></Field>
-      <Field label="Extension *"><input className="input" inputMode="numeric" maxLength={20} value={f.extension} onChange={set('extension')} placeholder="e.g. 1234" /></Field>
-      <Field label="Mobile No. (optional)"><input className="input" inputMode="tel" maxLength={25} value={f.mobile} onChange={set('mobile')} placeholder="e.g. 0100 000 0000" /></Field>
+      <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 sm:col-span-2"><div className="mb-2 flex flex-wrap items-center justify-between gap-2"><p className="label mb-0">Your details (from your profile)</p><Link href="/profile?back=/troubleshooting" className="text-xs font-medium text-brand-700 hover:underline">{fromProfile ? 'Change them in My profile' : 'Fill in My profile'}</Link></div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Field label="Name"><input className={DIM} disabled value={(fromProfile && pp!.full_name) || me.full_name || me.email} aria-label="Name (from your profile)" /></Field>
+          <Field label="Branch"><input className={DIM} disabled value={pp?.branch || '—'} aria-label="Branch (from your profile)" /></Field>
+          <Field label="Department"><input className={DIM} disabled value={pp?.department || '—'} aria-label="Department (from your profile)" /></Field>
+          <Field label="Position"><input className={DIM} disabled value={pp?.position || '—'} aria-label="Position (from your profile)" /></Field>
+          {fromProfile ? <><Field label="Extension"><input className={DIM} disabled value={f.extension} aria-label="Extension (from your profile)" /></Field>
+            <Field label="Mobile No."><input className={DIM} disabled value={f.mobile || '—'} aria-label="Mobile (from your profile)" /></Field></>
+          : <><Field label="Extension *"><input className="input" inputMode="numeric" maxLength={20} value={f.extension} onChange={set('extension')} placeholder="e.g. 1234" /></Field>
+            <Field label="Mobile No. (optional)"><input className="input" inputMode="tel" maxLength={25} value={f.mobile} onChange={set('mobile')} placeholder="e.g. 0100 000 0000" /></Field></>}
+        </div></div>
       <div className="sm:col-span-2"><Field label="Watchers (optional)"><input className="input" value={watch} onChange={(e) => setWatch(e.target.value)} placeholder="ECG e-mail addresses (@ecgsa.com), separated by commas" aria-label="Watchers" /></Field>
         <p className="mt-1 text-xs text-slate-500">{validateWatchers(watch) ?? (parseWatchers(watch).emails.length ? `${parseWatchers(watch).emails.length} watcher${parseWatchers(watch).emails.length === 1 ? '' : 's'}: they are e-mailed now and when the solution is sent, until the ticket is closed.` : 'Watchers get an e-mail when the ticket is sent and when it is closed with the solution.')}</p></div>
       <div><p className="label">Image (optional)</p><ImagePick value={img} onChange={setImg} label="Attach image" /><p className="mt-1 text-xs text-slate-500">Or paste a screenshot here with Ctrl+V.</p></div>
@@ -105,7 +120,7 @@ function NewQuery({ onClose, onDone }: { onClose: () => void; onDone: () => void
 }
 
 function TicketModal({ id, reviewer, onClose, onChanged }: { id: string; reviewer: boolean; onClose: () => void; onChanged: () => Promise<any> | void }) {
-  const { me } = useApp(); const toast = useToast(); const admin = isAdmin(me); const canReview = admin || reviewer;
+  const { me } = useApp(); const toast = useToast(); const admin = isAdmin(me); const canReview = admin || reviewer; const { ask } = useProfile();
   const [d, setD] = useState<{ ticket: Detail; events: { at: string; by_name: string; action: string; note: string | null }[]; people: Person[] } | null>(null); const [busy, setBusy] = useState(false); const [del, setDel] = useState(false);
   const [assignee, setAssignee] = useState(''); const [handNote, setHandNote] = useState(''); const [text, setText] = useState(''); const [img, setImg] = useState<string | null>(null); const [note, setNote] = useState(''); const [watch, setWatch] = useState('');
   const refresh = useCallback(async () => { const r = await api<any>(`/api/tickets/${id}`); setD(r); const t: Detail = r.ticket; setAssignee(''); setHandNote(''); setText(t.status === 'Answered' ? t.draft_answer ?? '' : ''); setImg(t.status === 'Answered' ? t.draft_image_id ?? null : null); setNote(''); setWatch((t.watchers ?? []).join(', ')); }, [id]);
@@ -116,7 +131,7 @@ function TicketModal({ id, reviewer, onClose, onChanged }: { id: string; reviewe
   const row = (k: string, v: React.ReactNode) => v ? <div className="flex gap-2 py-0.5 text-sm"><dt className="w-28 shrink-0 text-slate-500">{k}</dt><dd className="min-w-0 flex-1 break-words">{v}</dd></div> : null;
   return (<Modal open onClose={onClose} wide title={`${ticketNo(t.ticket_no)} · ${t.title}`} footer={<><button className="btn-secondary" onClick={onClose}>Close</button>{admin && <button className="btn-danger ml-auto" onClick={() => setDel(true)}><Trash2 size={14} />Delete</button>}</>}>
     <div className="mb-3 flex flex-wrap items-center gap-2"><Badge tone={STONE[t.status]}>{STATUS_LABEL[t.status]}</Badge><Badge tone={PTONE[t.priority]}>{t.priority}</Badge><Badge tone={isBimType(t.ticket_type) ? 'blue' : 'gray'}>{t.ticket_type}</Badge></div>
-    <dl>{row('Project', t.project_name)}{row('Software', t.software)}{row('From', `${t.requester_name}${t.requester_email ? ` (${t.requester_email})` : ''}`)}{row('Extension', t.extension)}{row('Mobile', t.mobile)}{row('Assigned to', t.assignee_name)}{row('Task', t.task ? `${t.task.assignee_name ?? '—'} · ${t.task.status} (Tasks tab)` : null)}{row('Sent', fmtDateTime(new Date(t.created_at)))}</dl>
+    <dl>{row('Project', t.project_name)}{row('Software', t.software)}{row('From', `${t.requester_name}${t.requester_email ? ` (${t.requester_email})` : ''}`)}{row('Position', t.requester_position)}{row('Department', t.requester_department)}{row('Branch', t.requester_branch)}{row('Extension', t.extension)}{row('Mobile', t.mobile)}{row('Assigned to', t.assignee_name)}{row('Task', t.task ? `${t.task.assignee_name ?? '—'} · ${t.task.status} (Tasks tab)` : null)}{row('Sent', fmtDateTime(new Date(t.created_at)))}</dl>
     {(t.can_watch || !!t.watchers?.length) && <div className="mt-3 rounded-lg border border-slate-200 p-3"><p className="label">Watchers</p>
       {t.can_watch ? <><div className="flex flex-wrap gap-2"><input className="input min-w-[16rem] flex-1" value={watch} onChange={(e) => setWatch(e.target.value)} placeholder="ECG e-mail addresses (@ecgsa.com), separated by commas" aria-label="Watchers" />
         <button className="btn-secondary btn-sm" disabled={busy || !!validateWatchers(watch) || parseWatchers(watch).emails.join() === (t.watchers ?? []).join()} onClick={() => run({ action: 'watchers', watchers: parseWatchers(watch).emails }, 'Watchers saved')}>Save watchers</button></div>
@@ -125,7 +140,7 @@ function TicketModal({ id, reviewer, onClose, onChanged }: { id: string; reviewe
     <div className="mt-3 rounded-lg bg-slate-50 p-3"><p className="label">Description</p><p className="whitespace-pre-wrap text-sm">{t.problem}</p><Img id={t.image_id} /></div>
 
     {t.status === 'Resolved' && <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3"><p className="label">Final solution</p><p className="mb-1 text-xs text-slate-600">{t.final_by && <>Resolved by: <b>{t.final_by}</b></>}{t.resolved_by && <> · Reviewed by: <b>{t.resolved_by}</b></>}</p><p className="whitespace-pre-wrap text-sm">{t.final_answer}</p><Img id={t.final_image_id} />
-      {canReopen(u, lite) && <div className="mt-3 border-t border-emerald-200 pt-3"><Field label={t.requester_id === me.id ? 'The problem is not solved? Tell us why' : 'Reopen this ticket? Write the reason'}><textarea rows={2} className="input" value={note} onChange={(e) => setNote(e.target.value)} /></Field><button className="btn-secondary btn-sm mt-2" disabled={busy || note.trim().length < 3} onClick={() => run({ action: 'reopen', note }, 'Ticket reopened')}>Reopen</button></div>}</div>}
+      {canReopen(u, lite) && <div className="mt-3 border-t border-emerald-200 pt-3"><Field label={t.requester_id === me.id ? 'The problem is not solved? Tell us why' : 'Reopen this ticket? Write the reason'}><textarea rows={2} className="input" value={note} onChange={(e) => setNote(e.target.value)} /></Field><button className="btn-secondary btn-sm mt-2" disabled={busy || note.trim().length < 3} onClick={() => ask() && run({ action: 'reopen', note }, 'Ticket reopened')}>Reopen</button></div>}</div>}
 
     {canAssign(u, lite) && !(t.assignee_id === me.id && t.task) && <div className="mt-3 rounded-lg border border-brand-300 bg-brand-50/40 p-3"><div className="flex flex-wrap items-center gap-3"><button className="btn-primary" disabled={busy} onClick={() => run({ action: 'take' }, 'It is yours. Added to your tasks (In Progress)')}>I will solve it</button>
       <p className="min-w-[14rem] flex-1 text-xs text-slate-600">The ticket is assigned to you and added to your tasks in the Tasks tab (In Progress) under its project.</p></div></div>}

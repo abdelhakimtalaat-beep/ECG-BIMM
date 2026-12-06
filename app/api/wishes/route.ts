@@ -3,6 +3,7 @@ import { handle, json, ok } from '@/lib/api';
 import { requireUser, requireTab } from '@/lib/auth';
 import { audit, one, q } from '@/lib/db';
 import { WISH_AREAS } from '@/lib/wishes';
+import { requireProfile } from '@/lib/profileServer';
 
 export async function GET() {
   return handle(async () => {
@@ -17,7 +18,7 @@ export async function GET() {
 }
 export async function POST(req: Request) {
   return handle(async () => {
-    const me = await requireUser();
+    const me = await requireUser(); await requireProfile(me);   /* a required profile must be complete before an idea is proposed */
     const b = z.object({ title: z.string().trim().min(3).max(200), description: z.string().trim().max(4000).nullish().transform((v) => v || null), area: z.enum(WISH_AREAS).nullish().transform((v) => v ?? null) }).parse(await json(req));
     const r = await one<{ id: string }>('insert into wishes(title,description,area,author_id,author_name) values($1,$2,$3,$4,$5) returning id', [b.title, b.description, b.area, me.id, me.full_name || me.email]);
     await audit(null, me.email, 'create', 'wish', r!.id, `Wish proposed: ${b.title}`);

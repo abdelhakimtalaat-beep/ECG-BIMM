@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Lightbulb, Pencil, Plus, ThumbsUp, Trash2 } from 'lucide-react';
 import { useApp } from '@/components/store';
+import { useProfile } from '@/components/profile';
 import { Badge, Confirm, Empty, Field, Modal, PageHeader, Spinner, useToast } from '@/components/ui';
 import { api, fmtDate } from '@/lib/client';
 import { WISH_AREAS, WISH_STATUSES, canManageWish, sortWishes } from '@/lib/wishes';
@@ -10,7 +11,7 @@ interface Wish { id: string; title: string; description: string | null; area: st
 const TONE: Record<string, 'gray' | 'blue' | 'amber' | 'green' | 'red'> = { New: 'gray', 'Under review': 'blue', Planned: 'amber', Done: 'green', Declined: 'red' };
 
 export default function WishesPage() {
-  const { me } = useApp(); const toast = useToast();
+  const { me } = useApp(); const toast = useToast(); const { ask } = useProfile();
   const [rows, setRows] = useState<Wish[] | null>(null);
   const [status, setStatus] = useState('all'); const [by, setBy] = useState<'votes' | 'newest'>('votes');
   const [form, setForm] = useState<Partial<Wish> | null>(null); const [del, setDel] = useState<Wish | null>(null);
@@ -24,7 +25,7 @@ export default function WishesPage() {
   return (
     <div className="space-y-4">
       <PageHeader title="Wish List" subtitle="Propose ideas to improve this platform. Vote for the ideas you like; the Administrator reviews them and updates their status."
-        actions={<button className="btn-primary" onClick={() => setForm({})}><Plus size={16} />Propose an idea</button>} />
+        actions={<button className="btn-primary" onClick={() => ask() && setForm({})}><Plus size={16} />Propose an idea</button>} />
       <div className="card flex flex-wrap items-end gap-3 p-3">
         <Field label="Status"><select className="input w-44" value={status} onChange={(e) => setStatus(e.target.value)}><option value="all">All</option>{WISH_STATUSES.map((s) => <option key={s}>{s}</option>)}</select></Field>
         <Field label="Sort by"><select className="input w-40" value={by} onChange={(e) => setBy(e.target.value as any)}><option value="votes">Most votes</option><option value="newest">Newest</option></select></Field>

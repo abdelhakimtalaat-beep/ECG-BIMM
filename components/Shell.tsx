@@ -4,13 +4,14 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { NAV_TREE, canSeeTab, firstAllowedTab, isGroup, tabOfPath, type NavDef } from '@/lib/tabs';
 import clsx from 'clsx';
-import { ClipboardCheck, LayoutDashboard, Network, FolderKanban, Users, CalendarDays, Settings, ListChecks, Lightbulb, Contact, Mail, FileText, Workflow, CalendarClock, Smartphone, Moon, Sun, Menu, PanelLeftClose, PanelLeftOpen, LogOut, KeyRound, Search, ChevronDown, GraduationCap, PlayCircle, Plane, BarChart3, MapPin, Building2, LifeBuoy, Inbox } from 'lucide-react';
+import { ClipboardCheck, LayoutDashboard, Network, FolderKanban, Users, CalendarDays, Settings, ListChecks, Lightbulb, Contact, Mail, FileText, Workflow, CalendarClock, Smartphone, Moon, Sun, Menu, PanelLeftClose, PanelLeftOpen, LogOut, KeyRound, Search, ChevronDown, GraduationCap, PlayCircle, Plane, BarChart3, MapPin, Building2, LifeBuoy, Inbox, UserRound } from 'lucide-react';
 import { api, roleLabel, setNoDownloads } from '@/lib/client';
 import { useApp } from './store';
 import { Field, Modal, useToast } from './ui';
 import { useInstall } from './pwa';
 import { useTheme } from './theme';
 import { BirthdayAlarm } from './BirthdayAlarm';
+import { ProfileReminder, useProfile } from './profile';
 
 type NavLeaf = { href: string; label: string; short: string; icon: any; admin?: boolean };
 type NavGroup = { id: string; label: string; short: string; icon: any; children: NavLeaf[] };
@@ -25,6 +26,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname(); const router = useRouter(); const { me, data: appData, setFilters } = useApp(); const toast = useToast();
   const [collapsed, setCollapsed] = useState(false); const [mobile, setMobile] = useState(false); const [menu, setMenu] = useState(false); const [pw, setPw] = useState(false);
   const th = useTheme(); const inst = useInstall(); const [help, setHelp] = useState(false);
+  const prof = useProfile().state; const profileTodo = !!prof && prof.required && !prof.complete;
   const [q, setQ] = useState(''); const [cur, setCur] = useState(''); const [nxt, setNxt] = useState('');
   const myPhoto = me.employee_id ? appData?.employees.find((e) => e.id === me.employee_id)?.photo_id : null;
   const entries: (NavLeaf | NavGroup)[] = [];
@@ -87,12 +89,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
             </button>
             {menu && <div className="absolute right-0 z-40 mt-1 w-56 rounded-lg border border-slate-200 bg-white p-1 shadow-xl" onMouseLeave={() => setMenu(false)}>
               {!inst.standalone && <button className="flex w-full items-center gap-2 rounded px-3 py-2 text-sm hover:bg-slate-50" onClick={async () => { setMenu(false); if (!(inst.ready && (await inst.install()))) setHelp(true); }}><Smartphone size={14} />Install app on this device</button>}
+              <Link href="/profile" className="flex w-full items-center gap-2 rounded px-3 py-2 text-sm hover:bg-slate-50" onClick={() => setMenu(false)}><UserRound size={14} />My profile{profileTodo && <span className="ml-auto rounded-full bg-amber-100 px-2 text-xs font-medium text-amber-800">To complete</span>}</Link>
               <button className="flex w-full items-center gap-2 rounded px-3 py-2 text-sm hover:bg-slate-50" onClick={() => { setMenu(false); setPw(true); }}><KeyRound size={14} />Change password</button>
               <button className="flex w-full items-center gap-2 rounded px-3 py-2 text-sm hover:bg-slate-50" onClick={logout}><LogOut size={14} />Sign out</button>
             </div>}
           </div>
         </header>
-        <main className="flex-1 p-4 sm:p-6">{me.role === 'admin' && <BirthdayAlarm />}{blocked ? <p className="text-slate-600">{first ? 'Redirecting…' : 'No pages are enabled for your account. Please contact the BIM Department Administrator.'}</p> : children}</main>
+        <main className="flex-1 p-4 sm:p-6">{me.role === 'admin' && <BirthdayAlarm />}<ProfileReminder path={path} />{blocked ? <p className="text-slate-600">{first ? 'Redirecting…' : 'No pages are enabled for your account. Please contact the BIM Department Administrator.'}</p> : children}</main>
         <footer className="no-print border-t border-slate-200 px-6 py-3 text-xs text-slate-400">ECG BIM Department Management Portal · A Dorsch Global Company</footer>
       </div>
       <Modal open={help} onClose={() => setHelp(false)} title="Install the portal on your phone" footer={<button className="btn-primary" onClick={() => setHelp(false)}>Got it</button>}>

@@ -7,6 +7,7 @@ import { later } from '@/lib/notify';
 import { bimProjectId } from '@/lib/ticketTasks';
 import { routeRecipients } from '@/lib/ticketRouting';
 import { actorOf } from '@/lib/ticketAccess';
+import { requireProfile } from '@/lib/profileServer';
 import { isAdmin, isBimType, isReviewer, parseWatchers, validateNew, validateWatchers } from '@/lib/tickets';
 
 export const dynamic = 'force-dynamic';
@@ -25,18 +26,20 @@ export async function GET() {
 export async function POST(req: Request) {
   return handle(async () => {
     const me = await requireTab('/troubleshooting'); const b = body.parse(await json(req));
+    /* The requester's details come from his profile (the form shows them filled in and dimmed): a required profile must be complete first. */
+    const prof = await requireProfile(me); if (prof.complete) { b.extension = prof.ext; b.mobile = prof.mobile; }
     const bad = validateNew(b) ?? validateWatchers(b.watchers ?? []); if (bad) throw new ApiError(400, bad);
     if (me.is_guest && Number((await one<{ n: number }>(`select count(*)::int as n from tickets where requester_id=$1 and created_at > now() - interval '1 day'`, [me.id]))?.n ?? 0) >= 10) throw new ApiError(429, 'You can send up to 10 tickets a day with general access');
     if (isBimType(b.ticket_type.trim())) { const bim = await bimProjectId(); if (bim) b.project_id = bim; }   /* New Tool and New Skill tickets always belong to project BIM */
     const p = await one<{ name: string; project_no: string | null }>('select name, project_no from projects where id=$1', [b.project_id]); if (!p) throw new ApiError(404, 'Project not found');
     if (b.image_id && !(await one(`select 1 x from attachments where id=$1 and kind='ticket_image' and created_by=$2`, [b.image_id, me.email]))) throw new ApiError(400, 'The image was not found. Attach it again');
     const watchers = parseWatchers(b.watchers ?? []).emails.filter((e) => e !== me.email.toLowerCase());
-    const who = me.full_name || me.email; const projectName = `${p.project_no ? p.project_no + ' · ' : ''}${p.name}`;
+    const who = (prof.complete && prof.full_name) || me.full_name || me.email; const projectName = `${p.project_no ? p.project_no + ' · ' : ''}${p.name}`;
     /* Automatic routing: Troubleshooting -> BIM Managers/Coordinators of the project; New Tool / New Skill -> BIM Managers only (project BIM). Nobody found -> stays New for the Administrator. */
     const to = await routeRecipients(b.ticket_type.trim(), b.project_id, me.id); const single = to.length === 1 ? to[0] : null;
     const t = await tx(async (c) => {
-      const r = (await c.query(`insert into tickets(project_id,project_name,ticket_type,software,title,problem,priority,extension,mobile,image_id,requester_id,requester_name,requester_email,status,assignee_id,assignee_name,assigned_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) returning id,ticket_no`,
-        [b.project_id, projectName, b.ticket_type.trim(), b.software.trim(), b.title.trim(), b.problem.trim(), b.priority.trim(), b.extension.trim(), b.mobile?.trim() || null, b.image_id ?? null, me.id, who, me.email, to.length ? 'Assigned' : 'New', single?.id ?? null, single?.name ?? null, to.length ? new Date() : null])).rows[0];
+      const r = (await c.query(`insert into tickets(project_id,project_name,ticket_type,software,title,problem,priority,extension,mobile,image_id,requester_id,requester_name,requester_email,status,assignee_id,assignee_name,assigned_at,requester_branch,requester_department,requester_position) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) returning id,ticket_no`,
+        [b.project_id, projectName, b.ticket_type.trim(), b.software.trim(), b.title.trim(), b.problem.trim(), b.priority.trim(), b.extension.trim(), b.mobile?.trim() || null, b.image_id ?? null, me.id, who, me.email, to.length ? 'Assigned' : 'New', single?.id ?? null, single?.name ?? null, to.length ? new Date() : null, prof.branch || null, prof.department || null, prof.position || null])).rows[0];
       await c.query(`insert into ticket_events(ticket_id,by_name,action,note) values($1,$2,'Submitted',null)`, [r.id, who]);
       for (const x of to) await c.query(`insert into ticket_recipients(ticket_id,user_id) values($1,$2) on conflict do nothing`, [r.id, x.id]);
       if (to.length) await c.query(`insert into ticket_events(ticket_id,by_name,action,note) values($1,'System',$2,null)`, [r.id, `Sent automatically to ${to.map((x) => x.name).join(', ')}`]);
