@@ -8,6 +8,8 @@ export const normalizeEmail = (e: unknown): string | null => { const s = String(
 export const parseDomains = (v: unknown): string[] => [...new Set((Array.isArray(v) ? v : String(v ?? '').split(/[\s,;]+/)).map((d) => String(d).trim().toLowerCase().replace(/^@/, '')).filter((d) => /^[a-z0-9.-]+\.[a-z]{2,}$/.test(d)))].slice(0, 50);
 /** An empty domain list lets every e-mail address ask for a code. */
 export const emailAllowed = (email: string, domains: string[]) => !domains.length || domains.some((d) => email.endsWith('@' + d));
+/** A general-access guest may sign in with e-mail + password only when: general access is on, the e-mail domain is still allowed, the account is not blocked and he has created his own password (the first sign-in is always by one-time code). */
+export const guestPasswordLoginOk = (cfg: { enabled: boolean; domains: string[] }, u: { email: string; active: boolean; guest_password_set: boolean }) => cfg.enabled && u.active && u.guest_password_set && emailAllowed(u.email.toLowerCase(), cfg.domains);
 export const newCode = () => String(randomInt(0, 1_000_000)).padStart(6, '0');
 export const hashCode = (secret: string, email: string, code: string) => createHash('sha256').update(`${secret}|${email}|${code}`).digest('hex');
 export const sameHash = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
@@ -27,7 +29,7 @@ const EXPORT_TABS: Record<string, string[]> = { projects: ['/projects', '/teams'
 // A tab added to the menu (lib/navTree.ts) appears in the general-access list by itself. If that tab has its own API route, add the route here too, otherwise a guest sees the tab but its data is refused.
 export function guestApiAllowed(method: string | null, path: string | null, tabs: string[], downloads = false): boolean {
   if (!method || !path) return false; const p = path.replace(/^\/api\//, '').replace(/\/+$/, '');
-  if (p === 'auth/logout') return method === 'POST';
+  if (p === 'auth/logout' || p === 'auth/guest-password') return method === 'POST';
   if (downloads && method === 'POST') { const m = p.match(/^export\/(projects|reels|workload)$/); return !!m && EXPORT_TABS[m[1]].some((t) => tabs.includes(t)); }
   if (tabs.includes('/troubleshooting')) {   /* BIM Ticket: a guest sends tickets and follows his own (what he may do with a ticket is decided by the ticket rules, he can only reopen and add watchers) */
     if (p === 'tickets') return method === 'GET' || method === 'POST';

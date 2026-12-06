@@ -9,7 +9,7 @@ import { hashCode, normalizeEmail, OTP_MAX_ATTEMPTS, sameHash } from '@/lib/gues
 /** Public: checks the one-time code and opens a read-only (general access) session. */
 export async function POST(req: Request) {
   return handle(async () => {
-    const b = z.object({ email: z.string().max(200), code: z.string().max(12) }).parse(await json(req)); const cfg = await getGuestCfg();
+    const b = z.object({ email: z.string().max(200), code: z.string().max(12), reset: z.boolean().optional() }).parse(await json(req)); const cfg = await getGuestCfg();
     if (!cfg.enabled) throw new ApiError(403, 'General access is not switched on');
     const email = normalizeEmail(b.email); const code = b.code.replace(/\s/g, ''); if (!email || !/^\d{6}$/.test(code)) throw new ApiError(400, 'Enter the 6-digit code');
     const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'unknown'; const key = 'otp-verify:' + ip; throttle(key);
@@ -20,7 +20,7 @@ export async function POST(req: Request) {
       await q(`update otp_codes set attempts=attempts+1, used=(attempts+1 >= $2) where id=$1`, [row.id, OTP_MAX_ATTEMPTS]); throw bad();
     }
     await q(`update otp_codes set used=true where id=$1`, [row.id]);
-    let u = await one<{ id: string; is_guest: boolean; active: boolean }>('select id,is_guest,active from users where lower(email)=$1', [email]);
+    let u = await one<{ id: string; is_guest: boolean; active: boolean; guest_password_set?: boolean }>('select id,is_guest,active,guest_password_set from users where lower(email)=$1', [email]);
     if (u && !u.is_guest) throw new ApiError(400, 'This e-mail has a portal account. Please sign in with your password.');
     if (u && !u.active) throw new ApiError(403, 'This e-mail is blocked');
     if (!u) {
@@ -29,6 +29,6 @@ export async function POST(req: Request) {
     }
     await q('update users set last_login_at=now() where id=$1', [u!.id]); await audit(null, email, 'login', 'guest', u!.id, 'General access sign-in (one-time code)');
     await createSession(u!.id); await issueTrust(email);   /* this browser is remembered: after signing out, no new code is needed here */
-    return ok();
+    return ok({ needsPassword: b.reset === true || !u!.guest_password_set });   /* first time (or "forgot password"): the page asks him to create a password */
   });
 }

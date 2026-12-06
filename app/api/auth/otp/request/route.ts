@@ -9,19 +9,19 @@ import { mailEnabled, sendMail } from '@/lib/mailer';
 /** Public: e-mails a 6-digit one-time code (valid 10 minutes) to someone who wants general (read-only) access. */
 export async function POST(req: Request) {
   return handle(async () => {
-    const b = z.object({ email: z.string().max(200) }).parse(await json(req)); const cfg = await getGuestCfg();
+    const b = z.object({ email: z.string().max(200), reset: z.boolean().optional() }).parse(await json(req)); const cfg = await getGuestCfg();
     if (!cfg.enabled) throw new ApiError(403, 'General access is not switched on');
     const email = normalizeEmail(b.email); if (!email) throw new ApiError(400, 'Enter a valid e-mail address');
     const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'unknown'; throttle('otp-ip:' + ip); recordFail('otp-ip:' + ip);   /* every request counts: 8 per 15 minutes per address */
     if (!emailAllowed(email, cfg.domains)) throw new ApiError(403, `Only e-mail addresses of ${cfg.domains.map((d) => '@' + d).join(', ')} can use general access`);
-    const staff = await one<{ id: string; is_guest: boolean; active: boolean }>('select id,is_guest,active from users where lower(email)=$1', [email]);
+    const staff = await one<{ id: string; is_guest: boolean; active: boolean; guest_password_set: boolean }>('select id,is_guest,active,guest_password_set from users where lower(email)=$1', [email]);
     if (staff && !staff.is_guest) throw new ApiError(400, 'This e-mail has a portal account. Please sign in with your password.');
     if (staff && staff.is_guest && !staff.active) throw new ApiError(403, 'This e-mail is blocked');
     /* A browser that already used a one-time code for this e-mail signs in without a new code (unless the Administrator cancelled the remembered devices). */
-    const tr = staff?.is_guest ? await trustedGuest() : null;
+    const tr = staff?.is_guest && !b.reset ? await trustedGuest() : null;   /* "forgot password" always asks for a code */
     if (staff && tr && tr.email === email && (!cfg.trustReset || tr.iat * 1000 >= Date.parse(cfg.trustReset))) {
       await q('update users set last_login_at=now() where id=$1', [staff.id]); await audit(null, email, 'login', 'guest', staff.id, 'General access sign-in (remembered device)');
-      await createSession(staff.id); await issueTrust(email); return ok({ signedIn: true });
+      await createSession(staff.id); await issueTrust(email); return ok({ signedIn: true, needsPassword: !staff.guest_password_set });
     }
     const recent = await q<{ created_at: string }>(`select created_at from otp_codes where email=$1 and created_at > now() - interval '1 hour' order by created_at desc`, [email]);
     if (recent.length >= 5) throw new ApiError(429, 'Too many codes were requested for this e-mail. Try again in an hour.');

@@ -35,3 +35,13 @@ test('general access BIM Ticket: a guest sends tickets and follows his own, noth
   assert.ok(!guestApiAllowed('GET', '/api/tickets', ['/projects']) && !guestApiAllowed('POST', '/api/tickets', []) && !guestApiAllowed('POST', '/api/tickets/image', ['/projects']));   /* tab not ticked */
   assert.ok(guestApiAllowed('GET', '/api/files/abc', on) && guestApiAllowed('GET', '/api/data', on) && !guestApiAllowed('GET', '/api/ticket-reviewers', on));
 });
+
+import { guestPasswordLoginOk } from '../lib/guest.ts';
+test('general access password: a guest signs in with a password only after he created one, while access is on, and the domain is still allowed', () => {
+  const cfg = { enabled: true, domains: ['ecgsa.com'] }, u = { email: 'Ali@ECGSA.com', active: true, guest_password_set: true };
+  assert.equal(guestPasswordLoginOk(cfg, u), true);
+  assert.equal(guestPasswordLoginOk(cfg, { ...u, guest_password_set: false }), false);   /* first sign-in is always by code */
+  assert.equal(guestPasswordLoginOk({ ...cfg, enabled: false }, u), false); assert.equal(guestPasswordLoginOk(cfg, { ...u, active: false }), false);
+  assert.equal(guestPasswordLoginOk({ ...cfg, domains: ['other.com'] }, u), false); assert.equal(guestPasswordLoginOk({ enabled: true, domains: [] }, u), true);
+  assert.ok(guestApiAllowed('POST', '/api/auth/guest-password', []) && !guestApiAllowed('GET', '/api/auth/guest-password', []));
+});
