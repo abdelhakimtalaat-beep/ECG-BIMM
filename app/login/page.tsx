@@ -48,7 +48,7 @@ export default function Login() {
         <label className="label" htmlFor="pw">Password</label><input id="pw" type="password" required autoComplete="current-password" className="input mb-4" value={pw} onChange={(e) => setPw(e.target.value)} />
         {err && <p role="alert" className="mb-3 rounded bg-red-50 px-3 py-2 text-sm text-red-700">{err}</p>}
         <button className="btn-primary w-full" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-        {guestOn && <><button type="button" className="mt-3 w-full text-center text-sm text-brand-700 underline" onClick={() => { setForgot(false); setMode('otp'); setErr(''); }}>First time? View-only access with your ECG e-mail (one-time code)</button>
+        {guestOn && <><button type="button" className="mt-3 w-full text-center text-sm text-brand-700 underline" onClick={() => { setForgot(false); setMode('otp'); setErr(''); }}>First time? Sign in with your ECG e-mail</button>
           <button type="button" className="mt-2 w-full text-center text-sm text-slate-500 underline" onClick={() => { setForgot(true); setMode('otp'); setErr(''); }}>Forgot your password? Get a new code</button></>}
       </form>
     </div>
