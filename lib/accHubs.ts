@@ -30,3 +30,10 @@ export const hubLabel = (h: Pick<Hub, 'name' | 'region'>) => normRegion(h.region
 
 /** True when Autodesk says the stored refresh token itself is no longer valid (only then is "Sign in again" shown). Network errors and Autodesk outages are not. */
 export const isDeadToken = (msg: string) => /invalid|expired|revoked|invalid_grant/i.test(msg) && !/timeout|aborted|fetch failed|ECONN|\b5\d\d\b/i.test(msg);
+
+/** The requests that belong to this hub. Autodesk may also list requests of the user's other hubs; a request that names no account is kept. */
+export const ofHub = (all: any[], accountId: string) => all.filter((r) => !r?.accountId || String(r.accountId).replace(/^b\./, '') === accountId);
+/** The hubs to try for a project: its own hub first, then the others. */
+export const hubOrder = (primary: string, all: string[]) => [primary, ...all.filter((a) => a !== primary)];
+/** Autodesk answered "not found" (wrong hub for this project). */
+export const isNotFound = (msg: string) => /\b404\b|not found|does not exist/i.test(msg);

@@ -26,3 +26,11 @@ test('isDeadToken: only a refused refresh token asks the admin to sign in again'
   assert.equal(isDeadToken('The operation was aborted due to timeout'), false); assert.equal(isDeadToken('fetch failed'), false);
   assert.equal(isDeadToken('Autodesk sign-in failed: 503'), false); assert.equal(isDeadToken('Autodesk sign-in failed: 500 invalid response'), false);
 });
+test('a project is looked for in its own hub first, then in the other hubs', async () => {
+  const { hubOrder, isNotFound, ofHub } = await import('../lib/accHubs.ts');
+  assert.deepEqual(hubOrder('eu', ['us', 'eu']), ['eu', 'us']); assert.deepEqual(hubOrder('us', ['us']), ['us']);
+  assert.equal(isNotFound('Download of the extract failed (404)'), true); assert.equal(isNotFound('Autodesk 404 on /data-connector/v1/accounts/x/jobs/y/data-listing: The requested resource does not exist'), true);
+  assert.equal(isNotFound('Autodesk 403 on /x: Forbidden'), false);
+  const reqs = [{ id: 1, accountId: 'us' }, { id: 2, accountId: 'b.eu' }, { id: 3 }];
+  assert.deepEqual(ofHub(reqs, 'eu').map((r) => r.id), [2, 3]); assert.deepEqual(ofHub(reqs, 'us').map((r) => r.id), [1, 3]);
+});

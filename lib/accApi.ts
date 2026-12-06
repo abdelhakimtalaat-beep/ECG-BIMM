@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { ApiError } from './auth';
 import { one, q, tx } from './db';
 import { summarizeZip } from './accStats';
-import { dmRegion, hubLabel, isDeadToken, pickHubs, type Hub } from './accHubs';
+import { dmRegion, hubLabel, hubOrder, isDeadToken, isNotFound, ofHub, pickHubs, type Hub } from './accHubs';
 
 const BASE = 'https://developer.api.autodesk.com';
 export const SCOPES = 'data:read data:write data:create account:read';
@@ -161,7 +161,7 @@ const accInfo = (reqs: any[]): { acc: 'daily' | 'once' | null; accDate: string |
 /** Every ACC project the signed-in person can see, with what the portal knows about it (for the project picker). */
 export async function pickerProjects(token: string) {
   const hubs = await activeHubs(token); const hub: (HubProject & { hub: string; account_id: string })[] = []; let allReq: any[] = [];
-  for (const h of hubs) { try { hub.push(...(await listHubProjects(token, h.account_id, h.region)).map((p) => ({ ...p, hub: hubLabel(h), account_id: h.account_id }))); } catch { continue; } try { allReq.push(...await listAllRequests(token, h.account_id)); } catch { /* listing not allowed */ } }
+  for (const h of hubs) { try { hub.push(...(await listHubProjects(token, h.account_id, h.region)).map((p) => ({ ...p, hub: hubLabel(h), account_id: h.account_id }))); } catch { continue; } try { allReq.push(...ofHub(await listAllRequests(token, h.account_id), h.account_id)); } catch { /* listing not allowed */ } }
   const nos = (await q<{ project_no: string }>(`select distinct project_no from projects where project_no is not null and project_no<>''`)).map((r) => r.project_no.toLowerCase());
   const st = new Map((await q<any>('select acc_project_id,tracked,request_id,once_request_id,last_status,last_error from acc_requests')).map((r: any) => [r.acc_project_id, r]));
   return hub.map((p) => { const l = p.name.toLowerCase(); const r: any = st.get(p.id); return { id: p.id, name: p.name, hub: p.hub, account_id: p.account_id, matches: nos.some((n) => l === n || l.startsWith(n + '-') || l.startsWith(n + ' ')), tracked: !!r?.tracked, daily: !!r?.request_id, requested: !!r?.once_request_id, error: r?.last_status === 'error' ? (r.last_error ?? 'error') : null, ...accInfo(requestsOfProject(allReq, p.id)) }; }).sort((x, y) => x.name.localeCompare(y.name));
@@ -211,7 +211,7 @@ export async function detectExtracted(token: string, accountId: string, all?: an
 export async function detectAllHubs(token: string) {
   const projects: (ReturnType<typeof extractedProjects>[number] & { hub: string; account_id: string })[] = []; const problems: string[] = [];
   for (const h of await activeHubs(token)) {
-    try { const all = await listAllRequests(token, h.account_id); await rememberHub(h.account_id, [...new Set(all.flatMap((r) => [r?.projectId, ...(Array.isArray(r?.projectIdList) ? r.projectIdList : [])]).filter(Boolean))] as string[]);
+    try { const all = ofHub(await listAllRequests(token, h.account_id), h.account_id);   /* only this hub's requests; the hub of each project comes from the hub's own project list */
       projects.push(...(await detectExtracted(token, h.account_id, all)).map((p) => ({ ...p, hub: hubLabel(h), account_id: h.account_id }))); }
     catch (e: any) { problems.push(`${hubLabel(h)}: ${String(e.message).slice(0, 200)}`); }
   }
@@ -219,15 +219,37 @@ export async function detectAllHubs(token: string) {
 }
 /** Adds every project with extraction data to the tracked projects, so the daily import picks them up automatically. */
 async function trackExtracted(token: string, accountId: string, all: any[]) {
-  const found = await detectExtracted(token, accountId, all); await rememberHub(accountId, found.map((p) => p.id));
+  const found = await detectExtracted(token, accountId, all);
   for (const p of found) await q(`insert into acc_requests(acc_project_id,project_name,last_status,tracked,updated_at) values($1,$2,'selected',true,now()) on conflict (acc_project_id) do update set tracked=true, project_name=case when acc_requests.project_name is null or acc_requests.project_name = '' then excluded.project_name else acc_requests.project_name end`, [p.id, p.name]);
+}
+type ImportResult = { kind: 'waiting'; why: string; noRequests: boolean } | { kind: 'up' } | { kind: 'imported'; note: string | null };
+/** Imports the newest finished extract of ONE tracked project from ONE hub. Throws when Autodesk refuses (a 404 means this hub does not have the project). */
+async function importFrom(token: string, r: any, accountId: string, reqsOf: Map<string, any[]>, today: string): Promise<ImportResult> {
+  let jobs: any[] = []; const seen: string[] = []; const reqs = requestsOfProject(reqsOf.get(accountId) ?? [], r.acc_project_id);
+  const ids = [...new Set([...reqs.map((x) => x.id), r.once_request_id, r.request_id].filter(Boolean))].slice(0, 8);
+  for (const rid of ids) {
+    const jl = await aps(token, `/data-connector/v1/accounts/${accountId}/requests/${rid}/jobs?limit=5&sort=desc`); const all = (jl?.results ?? jl?.data ?? []) as any[];
+    for (const j of all) seen.push(String(j.status ?? '?'));
+    jobs.push(...all.filter((j) => /complete|success/i.test(String(j.status))));
+  }
+  jobs.sort((a, b) => String(b.completedAt ?? b.createdAt ?? '').localeCompare(String(a.completedAt ?? a.createdAt ?? '')));
+  if (!jobs.length) return { kind: 'waiting', noRequests: !ids.length, why: !ids.length ? `${r.project_name}: no extract is scheduled in ACC for this project (a Project Admin must schedule one)` : seen.length ? `${r.project_name}: Autodesk job status ${[...new Set(seen)].join('/')}` : `${r.project_name}: scheduled in ACC, but no extract has finished yet` };
+  const job = jobs[0]; if (job.id === r.last_job_id) return { kind: 'up' };
+  const doneAt = String(job.completedAt ?? job.createdAt ?? ''); const old = doneAt && Date.now() - Date.parse(doneAt) > 3 * 86400000;
+  const listing = await aps(token, `/data-connector/v1/accounts/${accountId}/jobs/${job.id}/data-listing`); const files = (listing?.results ?? listing?.data ?? listing ?? []) as any[]; const f = files.find((x) => /\.zip$/i.test(String(x.name ?? x))) ?? files[0];
+  if (!f) throw new ApiError(502, 'The finished extract has no files');
+  const zip = await download(token, `${BASE}/data-connector/v1/accounts/${accountId}/jobs/${job.id}/data/${encodeURIComponent(f.name ?? f)}`);
+  for (const s of summarizeZip(zip, today)) await q(`insert into acc_project_stats(acc_project_id,name,stats,synced_at) values($1,$2,$3,now()) on conflict (acc_project_id) do update set name=excluded.name, stats=excluded.stats, synced_at=now()`, [s.project_id, s.name, JSON.stringify(s)]);
+  const note = old ? `Imported an OLD extract (${doneAt.slice(0, 10)}); schedule a daily extract in ACC to keep it current` : null;
+  await q(`update acc_requests set last_job_id=$2, last_status='imported', last_error=$3, updated_at=now() where acc_project_id=$1`, [r.acc_project_id, job.id, note]);
+  return { kind: 'imported', note };
 }
 export async function syncNow(opts: { detect?: boolean; projects?: { id: string; name: string; account_id?: string }[] } = {}): Promise<SyncResult> {
   const started = Date.now(); const token = await accessToken();
   const hubs = await activeHubs(opts.detect ? token : undefined); const main = hubs[0]?.account_id; if (!main) throw new ApiError(400, 'ACC is not connected yet');   /* the daily run and "Import now" also look for new hubs */
   const reqsOf = new Map<string, any[]>(); const hubNotes: string[] = [];
   for (const h of hubs) {
-    let all: any[] = []; try { all = await listAllRequests(token, h.account_id); } catch (e: any) { if (hubs.length > 1) hubNotes.push(`${hubLabel(h)}: the extract requests could not be read (${String(e.message).slice(0, 120)})`); /* listing not allowed: the portal's own requests are still read */ }
+    let all: any[] = []; try { all = ofHub(await listAllRequests(token, h.account_id), h.account_id); } catch (e: any) { if (hubs.length > 1) hubNotes.push(`${hubLabel(h)}: the extract requests could not be read (${String(e.message).slice(0, 120)})`); /* listing not allowed: the portal's own requests are still read */ }
     reqsOf.set(h.account_id, all); if (opts.detect) await trackExtracted(token, h.account_id, all);
   }
   for (const x of opts.projects ?? []) { await q(`insert into acc_requests(acc_project_id,project_name,last_status,tracked,updated_at) values($1,$2,'selected',true,now()) on conflict (acc_project_id) do update set tracked=true, project_name=excluded.project_name`, [x.id, x.name]); if (x.account_id && hubs.some((h) => h.account_id === x.account_id)) await rememberHub(x.account_id, [x.id]); }
@@ -241,23 +263,16 @@ export async function syncNow(opts: { detect?: boolean; projects?: { id: string;
   for (let r = queue.shift(); r; r = queue.shift()) {
     if (Date.now() - started > 45000) { more = true; break; }
     try {
-      const accountId = hubOf.get(r.acc_project_id) ?? main; let jobs: any[] = []; const seen: string[] = []; const reqs = requestsOfProject(reqsOf.get(accountId) ?? [], r.acc_project_id);
-      const ids = [...new Set([...reqs.map((x) => x.id), r.once_request_id, r.request_id].filter(Boolean))].slice(0, 8);
-      for (const rid of ids) {
-        const jl = await aps(token, `/data-connector/v1/accounts/${accountId}/requests/${rid}/jobs?limit=5&sort=desc`); const all = (jl?.results ?? jl?.data ?? []) as any[];
-        for (const j of all) seen.push(String(j.status ?? '?'));
-        jobs.push(...all.filter((j) => /complete|success/i.test(String(j.status))));
+      /* Try the project's hub first; when that hub does not know the project (404, or no extract request there), try the other hubs and remember the right one. */
+      const primary = hubOf.get(r.acc_project_id) ?? main; let res: ImportResult | null = null; let err: any = null;
+      for (const accountId of hubOrder(primary, hubs.map((h) => h.account_id))) {
+        try { const x = await importFrom(token, r, accountId, reqsOf, today); if (x.kind === 'waiting' && x.noRequests && !res) { res = x; continue; } if (x.kind === 'waiting' && x.noRequests) continue; res = x; err = null; if (accountId !== primary) await rememberHub(accountId, [r.acc_project_id]); break; }
+        catch (e: any) { if (!err) err = e; if (!isNotFound(String(e?.message))) break; }
       }
-      jobs.sort((a, b) => String(b.completedAt ?? b.createdAt ?? '').localeCompare(String(a.completedAt ?? a.createdAt ?? '')));
-      if (!jobs.length) { waiting++; const why = (!ids.length ? `${r.project_name}: no extract is scheduled in ACC for this project (a Project Admin must schedule one)` : seen.length ? `${r.project_name}: Autodesk job status ${[...new Set(seen)].join('/')}` : `${r.project_name}: scheduled in ACC, but no extract has finished yet`); problems.push(why); await q(`update acc_requests set last_status='waiting', last_error=$2, updated_at=now() where acc_project_id=$1`, [r.acc_project_id, why.slice(0, 300)]); continue; } const job = jobs[0];
-      if (job.id === r.last_job_id) { upToDate++; continue; }
-      const doneAt = String(job.completedAt ?? job.createdAt ?? ''); const old = doneAt && Date.now() - Date.parse(doneAt) > 3 * 86400000;
-      const listing = await aps(token, `/data-connector/v1/accounts/${accountId}/jobs/${job.id}/data-listing`); const files = (listing?.results ?? listing?.data ?? listing ?? []) as any[]; const f = files.find((x) => /\.zip$/i.test(String(x.name ?? x))) ?? files[0];
-      if (!f) throw new ApiError(502, 'The finished extract has no files');
-      const zip = await download(token, `${BASE}/data-connector/v1/accounts/${accountId}/jobs/${job.id}/data/${encodeURIComponent(f.name ?? f)}`);
-      for (const s of summarizeZip(zip, today)) await q(`insert into acc_project_stats(acc_project_id,name,stats,synced_at) values($1,$2,$3,now()) on conflict (acc_project_id) do update set name=excluded.name, stats=excluded.stats, synced_at=now()`, [s.project_id, s.name, JSON.stringify(s)]);
-      const note = old ? `Imported an OLD extract (${doneAt.slice(0, 10)}); schedule a daily extract in ACC to keep it current` : null; if (note) problems.push(`${r.project_name}: ${note}`);
-      await q(`update acc_requests set last_job_id=$2, last_status='imported', last_error=$3, updated_at=now() where acc_project_id=$1`, [r.acc_project_id, job.id, note]); imported++;
+      if (!res || (res.kind === 'waiting' && res.noRequests && err)) throw err ?? new ApiError(502, 'No hub returned this project');
+      if (res.kind === 'waiting') { waiting++; problems.push(res.why); await q(`update acc_requests set last_status='waiting', last_error=$2, updated_at=now() where acc_project_id=$1`, [r.acc_project_id, res.why.slice(0, 300)]); continue; }
+      if (res.kind === 'up') { upToDate++; continue; }
+      if (res.note) problems.push(`${r.project_name}: ${res.note}`); imported++;
     } catch (e: any) { problems.push(`${r.project_name}: ${String(e.message).slice(0, 160)}`); await q(`update acc_requests set last_status='error', last_error=$2, updated_at=now() where acc_project_id=$1`, [r.acc_project_id, String(e.message).slice(0, 300)]); }
   }
   };
