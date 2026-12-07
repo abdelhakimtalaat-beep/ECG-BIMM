@@ -3,6 +3,7 @@ import { compareByStatusThenManager, managerNames } from '@/lib/projectSort';
 import { useMemo, useState } from 'react';
 import { BellRing, ChevronDown, ChevronRight, FolderPlus, Pencil, Plus, Repeat, Trash2, UsersRound } from 'lucide-react';
 import { useApp } from '@/components/store';
+import { SearchSelect } from '@/components/SearchSelect';
 import { occurrences, REPEAT_MAX, type Freq } from '@/lib/taskRepeat';
 import { TaskCalendar } from '@/components/TaskCalendar';
 import { Badge, Confirm, Empty, Field, Modal, PageHeader, StatusBadge, useToast } from '@/components/ui';
@@ -139,7 +140,7 @@ function AddArea({ group, onClose, onDone }: { group: { id: string; kind: 'manag
   const opts = (isTeam ? data.projects.map((p) => p.id) : managedProjectIds(group.id, data.assignments)).filter((id) => !used.has(id)).map((id) => data.projects.find((p) => p.id === id)).filter((p): p is NonNullable<typeof p> => !!p).sort(compareByStatusThenManager(managerNames(data.assignments, data.employees)));
   const save = async () => { try { await api('/api/task-areas', { body: { ...(isTeam ? { team_id: group.id } : { manager_id: group.id }), project_id: pid } }); toast('Project added'); onDone(); } catch (e: any) { toast(e.message, 'err'); } };
   return <Modal open onClose={onClose} title="Add project" footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={!pid} onClick={save}>Add</button></>}>
-    <Field label={isTeam ? 'Project' : "Project (one of this BIM Manager's projects)"}><select className="input" value={pid} onChange={(e) => setPid(e.target.value)}><option value="">— select —</option>{opts.map((p) => <option key={p.id} value={p.id}>{p.project_no ? `${p.project_no} · ` : ''}{p.name}</option>)}</select></Field>
+    <Field label={isTeam ? 'Project' : "Project (one of this BIM Manager's projects)"}><SearchSelect ariaLabel="Project" options={opts.map((p) => ({ value: p.id, label: `${p.project_no ? `${p.project_no} · ` : ''}${p.name}` }))} value={pid} onChange={setPid} /></Field>
     {!opts.length && <p className="mt-2 text-sm text-slate-500">All available projects are already added.</p>}
   </Modal>;
 }

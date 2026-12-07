@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, fmtDate } from '@/lib/client';
 import { ChartBox, ColBar, VBar } from './charts';
 import { useApp } from './store';
+import { SearchSelect } from './SearchSelect';
 import { useToast } from './ui';
 import type { AccStats } from '@/lib/accStats';
 
@@ -23,7 +24,7 @@ export function AccPanel({ projectId }: { projectId: string }) {
   return (
     <section className="space-y-3 rounded-xl border border-slate-200 p-3" aria-label="ACC statistics">
       <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-brand-900">ACC statistics</h3>
-        {me.role === 'admin' && <label className="flex items-center gap-2 text-xs text-slate-600">ACC project<select className="input w-64" value={r.linked ? (list.find((x) => x.portal_project_id === projectId)?.acc_project_id ?? s?.project_id ?? '') : ''} onChange={(e) => link(e.target.value)}><option value="">— Not linked —</option>{list.map((x) => <option key={x.acc_project_id} value={x.acc_project_id}>{x.name || x.acc_project_id}</option>)}</select></label>}
+        {me.role === 'admin' && <label className="flex items-center gap-2 text-xs text-slate-600">ACC project<SearchSelect className="w-72" ariaLabel="ACC project" emptyLabel="— Not linked —" placeholder="Type the ACC project name" options={list.map((x) => ({ value: x.acc_project_id, label: x.name || x.acc_project_id }))} value={r.linked ? (list.find((x) => x.portal_project_id === projectId)?.acc_project_id ?? s?.project_id ?? '') : ''} onChange={link} /></label>}
       </div>
       {!s ? <p className="text-sm text-slate-500">{r.linked ? 'Linked. The statistics will appear after the next import from ACC.' : 'Link this project to its ACC project to show issues, reviews and clash tests here.'}</p> : <>
         <p className="text-xs text-slate-500">From the ACC extract of {r.synced_at ? fmtDate(r.synced_at) : '—'}. Updated daily; not live.</p>

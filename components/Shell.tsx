@@ -44,7 +44,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const logout = async () => { await api('/api/auth/logout', { method: 'POST', body: {} }); router.push('/login'); };
 
   const nav = (
-    <nav className="flex flex-1 flex-col gap-1 p-3" aria-label="Main">
+    <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain p-3 [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,.35)_transparent]" aria-label="Main">
       {entries.map((n) => {
         const leaf = (k: NavLeaf, sub = false) => (
           <Link key={k.href} href={k.href} onClick={() => setMobile(false)} title={k.label}

@@ -5,6 +5,7 @@ import { ChartBox, VBar } from '@/components/charts';
 import { Empty, PageHeader, Spinner, useToast } from '@/components/ui';
 import { api, fmtDate, guardDownload } from '@/lib/client';
 import { AccReviews, type ReviewDetail } from '@/components/AccReviews';
+import { SearchSelect } from '@/components/SearchSelect';
 
 type By = Record<string, number>;
 interface Asg { key: string; name: string; kind: 'role' | 'user' | 'company' | 'none'; total: number; by_status: By }
@@ -60,7 +61,7 @@ export default function AccStatsPage() {
       {rows.length === 0 ? <Empty title="No ACC statistics yet" hint="The administrator uploads an ACC extract (Administration > ACC) and links the project to its ACC project." /> : <>
         <div className="flex flex-wrap items-end gap-3">
           <label className="text-sm"><span className="mb-1 block text-xs font-medium text-slate-600">BIM Manager</span><select className="input w-56" value={mgr} onChange={(e) => setMgr(e.target.value)}><option value="all">All BIM Managers</option>{managers.map(([id, n]) => <option key={id} value={id}>{n}</option>)}<option value="none">No BIM Manager assigned</option></select></label>
-          <label className="text-sm"><span className="mb-1 block text-xs font-medium text-slate-600">Project{mgr === 'all' ? '' : ` (${visible.length})`}</span><select className="input w-80" value={sel} onChange={(e) => setSel(e.target.value)}>{visible.map((x) => <option key={x.id} value={x.id}>{x.project_no ? `${x.project_no} — ` : ''}{x.name}</option>)}</select></label>
+          <label className="text-sm"><span className="mb-1 block text-xs font-medium text-slate-600">Project{mgr === 'all' ? '' : ` (${visible.length})`}</span><SearchSelect className="w-80" ariaLabel="Project" options={visible.map((x) => ({ value: x.id, label: `${x.project_no ? `${x.project_no} — ` : ''}${x.name}` }))} value={sel} onChange={setSel} /></label>
           <div className="flex overflow-hidden rounded-lg border border-slate-200 text-sm" role="tablist" aria-label="Dashboard">{([['issues', 'Issues'], ['reviews', 'Reviews']] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`px-3 py-2 font-medium ${tab === k ? 'bg-brand-900 text-white' : 'bg-white hover:bg-slate-50'}`} onClick={() => setTab(k)}>{l}</button>)}</div>
           {tab === 'issues' && <div className="flex overflow-hidden rounded-lg border border-slate-200 text-sm" role="tablist" aria-label="View">{([['assignee', 'By assignee'], ['location', 'By location']] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={view === k} className={`px-3 py-2 ${view === k ? 'bg-brand-600 text-white' : 'bg-white text-slate-700 hover:bg-slate-50'}`} onClick={() => setView(k)}>{l}</button>)}</div>}
           {p && <p className="pb-2 text-xs text-slate-500">{tab === 'reviews' ? `${p.review_detail?.total ?? 0} reviews` : `${p.total} issues`} · extract of {fmtDate(p.synced_at)} (not live){(p.managers ?? []).length ? ` · BIM Manager: ${(p.managers ?? []).map((x) => x.name).join(', ')}` : ''}</p>}

@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react';
 import { FileDown, FileSpreadsheet, Settings2 } from 'lucide-react';
 import { useApp } from '@/components/store';
+import { SearchSelect } from '@/components/SearchSelect';
 import { filtersToText } from '@/components/FilterBar';
 import { ChartBox, Datum, HBar, StatusStack } from '@/components/charts';
 import { Badge, Confirm, Empty, Field, Modal, StatusBadge, Tip, useToast } from '@/components/ui';
@@ -124,7 +125,7 @@ function Simulator({ stats, onApplied }: { stats: PersonStats[]; onApplied: () =
       <p className="mb-3 text-xs text-slate-500">Compare workload before and after moving a project. <b>Nothing is saved</b> until you explicitly apply the change.</p>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
         <Field label="Role"><select className="input" value={role} onChange={(e) => { setRole(e.target.value as any); setPid(''); setFrom(''); setTo(''); }}><option value="coordinator">BIM Coordinator</option><option value="manager">BIM Manager</option></select></Field>
-        <Field label="Project"><select className="input" value={pid} onChange={(e) => { setPid(e.target.value); setFrom(''); setTo(''); }}><option value="">Select…</option>{data.projects.filter((p) => p.status !== 'Closed').map((p) => <option key={p.id} value={p.id}>{p.project_no ? p.project_no + ' · ' : ''}{p.name}</option>)}</select></Field>
+        <Field label="Project"><SearchSelect ariaLabel="Project" options={data.projects.filter((p) => p.status !== 'Closed').map((p) => ({ value: p.id, label: `${p.project_no ? p.project_no + ' · ' : ''}${p.name}` }))} value={pid} onChange={(v) => { setPid(v); setFrom(''); setTo(''); }} /></Field>
         <Field label="From">{holders.length > 1 ? <select className="input" value={fromId ?? ''} onChange={(e) => setFrom(e.target.value)}>{holders.map((h) => <option key={h.id} value={h.employee_id}>{name(h.employee_id)}</option>)}</select> : <input className="input" disabled value={pid ? name(fromId) : ''} />}</Field>
         <Field label="To"><select className="input" value={to} onChange={(e) => setTo(e.target.value)}><option value="">Select…</option>{eligible.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select></Field>
       </div>
