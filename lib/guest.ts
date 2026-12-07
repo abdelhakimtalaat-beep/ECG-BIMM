@@ -37,6 +37,11 @@ export function guestApiAllowed(method: string | null, path: string | null, tabs
     if (p === 'tickets/image') return method === 'POST';
     if (/^tickets\/[0-9a-f-]{36}$/i.test(p)) return method === 'GET' || method === 'PATCH';
   }
+  if (tabs.includes('/ai-tickets')) {   /* AI Tickets: a guest sends AI requests and follows his own (the ticket rules decide what he may do with each one) */
+    if (p === 'ai-tickets' || p === 'ai-tickets/repository') return method === 'GET' || (p === 'ai-tickets' && method === 'POST');
+    if (/^ai-tickets\/[0-9a-f-]{36}$/i.test(p)) return method === 'GET' || method === 'PATCH';
+    if (/^ai-tickets\/[0-9a-f-]{36}\/files$/i.test(p)) return method === 'POST';
+  }
   if (tabs.includes('/wishes')) {   /* Wish list: a guest proposes ideas and votes on the ideas of other guests (the server shows him only guest ideas) */
     if (p === 'wishes') return method === 'GET' || method === 'POST';
     if (/^wishes\/[0-9a-f-]{36}\/vote$/i.test(p)) return method === 'POST';
@@ -47,7 +52,7 @@ export function guestApiAllowed(method: string | null, path: string | null, tabs
   if (p === 'acc/model') return model && (tabs.includes('/projects') || tabs.includes('/projects/map') || tabs.includes('/'));   /* the 3D model viewer of a project (not the model picker, which is acc/model/browse) */
   if (p === 'acc/locations') return tabs.includes('/projects/map');   /* map pins (GET only: the refresh is a POST and is refused above) */
   if (/^(projects|employees)\/[^/]+\/photo$/.test(p)) return true;
-  if (p.startsWith('files/')) return tabs.some((t) => ['/projects', '/projects/map', '/projects/clients', '/', '/org', '/teams', '/contacts', '/troubleshooting', '/bim-tools'].includes(t));
+  if (p.startsWith('files/')) return tabs.some((t) => ['/projects', '/projects/map', '/projects/clients', '/', '/org', '/teams', '/contacts', '/troubleshooting', '/bim-tools', '/ai-tickets'].includes(t));
   if (p.startsWith('employees/')) return false;   /* HR data, CV and documents of an employee */
   const hit = PREFIX_TABS.find(([k]) => p === k || p.startsWith(k + '/'));
   return !!hit && hit[1].some((t) => tabs.includes(t));

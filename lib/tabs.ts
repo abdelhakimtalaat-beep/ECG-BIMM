@@ -33,6 +33,7 @@ export const NAV_TREE: (NavDef | NavGroupDef)[] = [
   ] },
   { href: '/wishes', label: 'Wish List', short: 'Wish List' },
   { href: '/troubleshooting', label: 'BIM Ticket', short: 'BIM Ticket' },
+  { href: '/ai-tickets', label: 'AI Tickets', short: 'AI Tickets' },
 ];
 export const isGroup = (n: NavDef | NavGroupDef): n is NavGroupDef => 'children' in n;
 /** Every page of the menu, in menu order. */
