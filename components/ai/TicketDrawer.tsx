@@ -4,7 +4,9 @@ import { ExternalLink, FileUp, Link2, Lock, Paperclip, ThumbsUp, Trash2 } from '
 import { Badge, Drawer, Field, Spinner, useToast } from '@/components/ui';
 import { useProfile } from '@/components/profile';
 import { useApp } from '@/components/store';
-import { api, fmtDate, fmtDateTime, todayLocal } from '@/lib/client';
+import { api, fmtDate, fmtDateTime as fmtDT, todayLocal } from '@/lib/client';
+/** The shared formatter wants a Date; the API sends ISO text. */
+const fmtDateTime = (s: string | Date | null | undefined) => { const d = s ? new Date(s) : null; return d && !Number.isNaN(d.getTime()) ? fmtDT(d) : '—'; };
 import { ACTION_NEEDED, AI_FEASIBILITY, AI_FILE_KINDS, AI_METHODS, SPECIAL_STATUSES, aiNo, isOverdue, safeUrl, votable, type Move } from '@/lib/aiTickets';
 import { PriorityPill, StatusPill, checkFile, sendFile, sizeText, type Ctx } from './shared';
 
