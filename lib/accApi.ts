@@ -57,10 +57,14 @@ export async function scopedToken(scope: string): Promise<{ token: string; expir
 /** An access token for reading and writing ACC data. */
 export const accessToken = async (): Promise<string> => (await scopedToken(SCOPES)).token;
 export async function aps(token: string, path: string, init: RequestInit = {}): Promise<any> {
-  const r = await fetch(path.startsWith('http') ? path : BASE + path, { ...init, headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...(init.headers as any) } });
-  const text = await r.text(); let j: any = null; try { j = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
-  if (!r.ok) throw new ApiError(502, `Autodesk ${r.status} on ${path.split('?')[0]}: ${String(j?.developerMessage || j?.message || j?.reason || text).slice(0, 300)}`);
-  return j;
+  const get = !init.method || init.method.toUpperCase() === 'GET';
+  for (let attempt = 0; ; attempt++) {
+    const r = await fetch(path.startsWith('http') ? path : BASE + path, { ...init, headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...(init.headers as any) } });
+    if (get && attempt < 2 && [502, 503, 504].includes(r.status)) { await new Promise((ok) => setTimeout(ok, 800 * (attempt + 1))); continue; }   /* Autodesk gateway timeouts are usually gone a second later (reading only; a request that creates something is never repeated) */
+    const text = await r.text(); let j: any = null; try { j = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
+    if (!r.ok) throw new ApiError(502, `Autodesk ${r.status} on ${path.split('?')[0]}: ${String(j?.developerMessage || j?.message || j?.reason || text).slice(0, 300)}`);
+    return j;
+  }
 }
 
 /** A call for a hub outside the US, with its region header. If Autodesk refuses the header (HTTP 400), the call is made once more without it (Autodesk then routes it by itself). */
@@ -181,7 +185,7 @@ export async function requestNow(token: string): Promise<{ n: number; error?: st
   return { n, error };
 }
 async function download(token: string, url: string): Promise<Buffer> {
-  let r = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, redirect: 'manual' });
+  let r = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {}, redirect: 'manual' });
   for (let i = 0; i < 4 && r.status >= 300 && r.status < 400 && r.headers.get('location'); i++) r = await fetch(r.headers.get('location')!, { redirect: 'manual' });   // signed link: no Authorization header
   if (!r.ok) throw new ApiError(502, `Download of the extract failed (${r.status})`);
   const buf = Buffer.from(await r.arrayBuffer());
@@ -234,11 +238,21 @@ async function importFrom(token: string, r: any, accountId: string, reqsOf: Map<
   }
   jobs.sort((a, b) => String(b.completedAt ?? b.createdAt ?? '').localeCompare(String(a.completedAt ?? a.createdAt ?? '')));
   if (!jobs.length) return { kind: 'waiting', noRequests: !ids.length, why: !ids.length ? `${r.project_name}: no extract is scheduled in ACC for this project (a Project Admin must schedule one)` : seen.length ? `${r.project_name}: Autodesk job status ${[...new Set(seen)].join('/')}` : `${r.project_name}: scheduled in ACC, but no extract has finished yet` };
-  const job = jobs[0]; if (job.id === r.last_job_id) return { kind: 'up' };
-  const doneAt = String(job.completedAt ?? job.createdAt ?? ''); const old = doneAt && Date.now() - Date.parse(doneAt) > 3 * 86400000;
-  const listing = await aps(token, `/data-connector/v1/accounts/${accountId}/jobs/${job.id}/data-listing`); const files = (listing?.results ?? listing?.data ?? listing ?? []) as any[]; const f = files.find((x) => /\.zip$/i.test(String(x.name ?? x))) ?? files[0];
-  if (!f) throw new ApiError(502, 'The finished extract has no files');
-  const zip = await download(token, `${BASE}/data-connector/v1/accounts/${accountId}/jobs/${job.id}/data/${encodeURIComponent(f.name ?? f)}`);
+  if (jobs[0].id === r.last_job_id) return { kind: 'up' };
+  /* Newest finished extract first. When its file can no longer be downloaded (Autodesk 404: the data has expired), the next older one is tried. */
+  let zip: Buffer | null = null; let job: any = null; let doneAt = ''; let lastErr: any = null;
+  for (const cand of jobs.slice(0, 4)) {
+    if (cand.id === r.last_job_id) return { kind: 'up' };   /* nothing newer than what is already imported can be fetched */
+    try {
+      const listing = await aps(token, `/data-connector/v1/accounts/${accountId}/jobs/${cand.id}/data-listing`); const files = (listing?.results ?? listing?.data ?? listing ?? []) as any[]; const f = files.find((x) => /\.zip$/i.test(String(x.name ?? x))) ?? files[0];
+      if (!f) throw new ApiError(502, 'The finished extract has no files');
+      const direct = [f.signedUrl, f.signedURL, f.downloadUrl, f.url].find((u) => typeof u === 'string' && u.startsWith('http'));   /* some listings carry the download link themselves */
+      zip = direct ? await download('', direct) : await download(token, `${BASE}/data-connector/v1/accounts/${accountId}/jobs/${cand.id}/data/${encodeURIComponent(f.name ?? f)}`);
+      job = cand; doneAt = String(cand.completedAt ?? cand.createdAt ?? ''); break;
+    } catch (e: any) { lastErr = e; if (!isNotFound(String(e?.message))) throw e; }
+  }
+  if (!zip || !job) { const when = String(jobs[0].completedAt ?? jobs[0].createdAt ?? '').slice(0, 10); throw new ApiError(502, `The finished extract${when ? ` of ${when}` : ''} can no longer be downloaded from ACC (${String(lastErr?.message ?? '404').slice(0, 80)}). Its data has probably expired: a Project Admin must run or schedule a new extract in ACC`); }
+  const old = doneAt && Date.now() - Date.parse(doneAt) > 3 * 86400000;
   for (const s of summarizeZip(zip, today)) await q(`insert into acc_project_stats(acc_project_id,name,stats,synced_at) values($1,$2,$3,now()) on conflict (acc_project_id) do update set name=excluded.name, stats=excluded.stats, synced_at=now()`, [s.project_id, s.name, JSON.stringify(s)]);
   const note = old ? `Imported an OLD extract (${doneAt.slice(0, 10)}); schedule a daily extract in ACC to keep it current` : null;
   await q(`update acc_requests set last_job_id=$2, last_status='imported', last_error=$3, updated_at=now() where acc_project_id=$1`, [r.acc_project_id, job.id, note]);
