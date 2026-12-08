@@ -8,7 +8,7 @@ import { api, fmtDate, fmtDateTime as fmtDT, todayLocal } from '@/lib/client';
 /** The shared formatter wants a Date; the API sends ISO text. */
 const fmtDateTime = (s: string | Date | null | undefined) => { const d = s ? new Date(s) : null; return d && !Number.isNaN(d.getTime()) ? fmtDT(d) : '—'; };
 import { ACTION_NEEDED, AI_FEASIBILITY, AI_FILE_KINDS, AI_METHODS, SPECIAL_STATUSES, aiNo, isOverdue, safeUrl, votable, type Move } from '@/lib/aiTickets';
-import { PriorityPill, StatusPill, checkFile, sendFile, sizeText, type Ctx } from './shared';
+import { PriorityPill, StatusPill, Timeline, checkFile, sendFile, sizeText, type Ctx } from './shared';
 
 interface Detail { ticket: any; comments: any[]; events: any[]; files: any[]; voted: boolean; stage: string | null; moves: Move[]; can: Record<string, boolean> }
 const Sec = ({ title, children, right }: { title: string; children: React.ReactNode; right?: React.ReactNode }) => <section className="mt-4 rounded-xl border border-slate-200 p-3"><div className="mb-2 flex items-center justify-between gap-2"><h3 className="text-sm font-semibold text-brand-900">{title}</h3>{right}</div>{children}</section>;
@@ -24,16 +24,17 @@ export function TicketDrawer({ id, ctx, onClose }: { id: string; ctx: Ctx; onClo
   return (<Drawer open onClose={onClose} title={`${aiNo(t.ticket_no)} · ${t.title}`} width="max-w-3xl">
     <div className="flex flex-wrap items-center gap-2"><StatusPill s={t.status} /><PriorityPill p={t.priority} />{d.stage && <Badge tone="blue">{d.stage}</Badge>}{isOverdue(t, today) && <Badge tone="red">Overdue</Badge>}{t.deprecated_at && <Badge tone="gray">Deprecated</Badge>}{t.is_sample && <Badge>Sample ticket</Badge>}
       {votable(t) && <button className={`btn-sm ml-auto ${d.voted ? 'btn-primary' : 'btn-secondary'}`} disabled={busy} onClick={() => run({ action: 'vote', on: !d.voted }, d.voted ? 'Vote removed' : 'Thanks for your vote')}><ThumbsUp size={14} />{d.voted ? 'Voted' : 'Vote'} ({t.votes})</button>}</div>
+    <div className="mt-8 px-1"><Timeline t={t} labels /></div>
     {can.own && ACTION_NEEDED[t.status] && <div role="status" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"><b>Action required:</b> {ACTION_NEEDED[t.status]}</div>}
 
     <Sec title="Ticket summary"><dl>
-      <Row2 k="Project" v={t.project_name} /><Row2 k="Category" v={t.category} /><Row2 k="Request type" v={t.request_type} /><Row2 k="Skill request" v={t.skill_kind} /><Row2 k="Software" v={t.software === 'Others' && t.software_other ? `Others: ${t.software_other}` : t.software} />
+      <Row2 k="Project" v={t.project_name} /><Row2 k="Request type" v={t.request_type} /><Row2 k="Skill request" v={t.skill_kind} /><Row2 k="Software" v={t.software === 'Others' && t.software_other ? `Others: ${t.software_other}` : t.software} />
       <Row2 k="Assigned engineer" v={t.assignee_name ?? 'Not assigned yet'} /><Row2 k="Submitted" v={fmtDateTime(t.created_at)} /><Row2 k="Expected delivery" v={t.eval_delivery_date ? fmtDate(t.eval_delivery_date) : null} />
       <Row2 k="Development progress" v={t.progress ? `${t.progress}%` : null} /></dl>
       {[['Description', t.description], ['Current workflow / problem', t.current_workflow], ['Proposed AI-assisted workflow', t.proposed_workflow], ['Expected outcome', t.expected_outcome], ['Expected value', t.expected_value]].map(([k, v]) => <div key={k} className="mt-2 rounded-lg bg-slate-50 p-2.5"><p className="label">{k}</p><p className="whitespace-pre-wrap text-sm">{v}</p></div>)}
-      {[t.software_version, t.existing_tools, t.reference_standards, t.api_requirements, t.constraints_text].some(Boolean) && <dl className="mt-2 border-t border-slate-100 pt-2"><Row2 k="Software version" v={t.software_version} /><Row2 k="Existing AI tools / Skills" v={t.existing_tools} /><Row2 k="Reference standards" v={t.reference_standards} /><Row2 k="API / integration" v={t.api_requirements} /><Row2 k="Technical constraints" v={t.constraints_text} /></dl>}
+      {[t.software_version, t.existing_tools, t.reference_standards, t.constraints_text].some(Boolean) && <dl className="mt-2 border-t border-slate-100 pt-2"><Row2 k="Software version" v={t.software_version} /><Row2 k="Existing AI tools / Skills" v={t.existing_tools} /><Row2 k="Reference standards" v={t.reference_standards} /><Row2 k="Technical constraints" v={t.constraints_text} /></dl>}
     </Sec>
-    <Sec title="Requester"><dl><Row2 k="Name" v={t.requester_name} /><Row2 k="E-mail" v={t.requester_email} /><Row2 k="Business Unit" v={t.requester_business_unit} /><Row2 k="Discipline" v={t.requester_department} /><Row2 k="Ext. No." v={t.requester_ext} /><Row2 k="Mobile No." v={t.requester_mobile} /><Row2 k="Graduation year" v={t.requester_graduation_year} /></dl></Sec>
+    <Sec title="Requester"><dl><Row2 k="Name" v={t.requester_name} /><Row2 k="E-mail" v={t.requester_email} /><Row2 k="Business Unit" v={t.requester_business_unit} /><Row2 k="Discipline" v={t.requester_department} /><Row2 k="Position" v={t.requester_position} /><Row2 k="Ext. No." v={t.requester_ext} /><Row2 k="Mobile No." v={t.requester_mobile} /><Row2 k="Graduation year" v={t.requester_graduation_year} /></dl></Sec>
 
     <Moves d={d} busy={busy} run={run} ask={ask} />
     {rd && <Team d={d} ctx={ctx} busy={busy} run={run} />}

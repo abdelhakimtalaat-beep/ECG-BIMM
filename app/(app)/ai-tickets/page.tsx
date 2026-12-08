@@ -7,11 +7,10 @@ import { isRd } from '@/lib/aiTickets';
 import { SubmitForm } from '@/components/ai/SubmitForm';
 import { TicketList } from '@/components/ai/TicketList';
 import { TicketDrawer } from '@/components/ai/TicketDrawer';
-import { Repository } from '@/components/ai/Repository';
 import { Admin, Dashboard, Reports } from '@/components/ai/Dashboards';
 import type { Ctx, Engineer, Row } from '@/components/ai/shared';
 
-const PAGES: [string, string, 'all' | 'rd' | 'admin'][] = [['dashboard', 'Dashboard', 'all'], ['submit', 'Submit New Request', 'all'], ['mine', 'My Tickets', 'all'], ['rd', 'R&D Ticket Management', 'rd'], ['skills', 'AI Skills & MCP Repository', 'all'], ['solutions', 'AI Solutions Repository', 'all'], ['reports', 'Reports & Analytics', 'rd'], ['admin', 'Administration', 'admin']];
+const PAGES: [string, string, 'all' | 'rd' | 'admin'][] = [['dashboard', 'Dashboard', 'all'], ['submit', 'Submit New Ticket', 'all'], ['mine', 'My Tickets', 'all'], ['rd', 'All Tickets', 'rd'], ['reports', 'Reports & Analytics', 'rd'], ['admin', 'Administration', 'admin']];
 
 export default function AiTicketsPage() {
   const { me } = useApp(); const toast = useToast(); const rd = isRd(me as any); const admin = me.role === 'admin';
@@ -30,8 +29,6 @@ export default function AiTicketsPage() {
       {page === 'submit' && <SubmitForm rows={ctx.rows} onCreated={async (id) => { await reload(); setPage('mine'); setOpenId(id); }} />}
       {page === 'mine' && <TicketList ctx={ctx} mode="mine" bucket="all" setBucket={setBucket} />}
       {page === 'rd' && rd && <TicketList ctx={ctx} mode="rd" bucket={bucket} setBucket={setBucket} />}
-      {page === 'skills' && <Repository kind="skill" onOpen={setOpenId} canOpen={(id) => ctx.rows.some((r) => r.id === id)} />}
-      {page === 'solutions' && <Repository kind="solution" onOpen={setOpenId} canOpen={(id) => ctx.rows.some((r) => r.id === id)} />}
       {page === 'reports' && rd && <Reports ctx={ctx} />}
       {page === 'admin' && admin && <Admin ctx={ctx} />}</>}
     {openId && <TicketDrawer key={openId} id={openId} ctx={ctx} onClose={close} />}

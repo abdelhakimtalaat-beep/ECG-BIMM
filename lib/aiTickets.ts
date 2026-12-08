@@ -9,6 +9,9 @@ export const AI_PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'] as const;
 export const AI_METHODS = ['AI Skill', 'MCP Tool', 'Revit Add-in', 'API integration', 'Script', 'Standalone application', 'Other'] as const;
 export const AI_FEASIBILITY = ['High', 'Medium', 'Low'] as const;
 export const SKILL_CATEGORY = 'MCP Skills Development';
+/** The ticket form has no category field any more: the type decides, and the category column (reports, skill or solution) is derived from it. */
+export const SKILL_TYPES: readonly string[] = ['New Skill', 'Existing Skill Improvement'];
+export const categoryOf = (requestType: unknown): string => { const x = String(requestType ?? ''); return SKILL_TYPES.includes(x) ? SKILL_CATEGORY : x === 'Automation or Integration' ? 'BIM Workflow Automation' : 'AI Research and Innovation'; };
 export const MAIN_STATUSES = ['New Submission', 'Initial Review', 'Information Required', 'Technical Evaluation', 'Accepted for R&D', 'Rejected', 'Deferred', 'Development', 'Internal Testing', 'Requester Testing', 'Modification Required', 'Final Approval', 'Released', 'Closed'] as const;
 export const SPECIAL_STATUSES = ['Duplicate Request', 'Already Available Solution', 'Not Technically Feasible', 'Outside BIM Department Scope', 'Pending External Dependency', 'On Hold'] as const;
 export const AI_STATUSES: readonly string[] = [...MAIN_STATUSES, ...SPECIAL_STATUSES];
@@ -121,24 +124,25 @@ export function stageOf(t: AiLite): (typeof STAGES)[number] | null {
   if (['Rejected', 'Closed', 'Duplicate Request', 'Already Available Solution', 'Not Technically Feasible', 'Outside BIM Department Scope'].includes(t.status)) return null;
   return 'Proposed Ideas';
 }
-/** Everybody can vote on an approved ticket (approved, under development or released). */
-export const votable = (t: AiLite) => t.eval_decision === 'Approved' && !t.deprecated_at && stageOf(t) !== null && stageOf(t) !== 'Proposed Ideas';
+/** Voting is open only while a ticket is Submitted or Under study (so the team can see what people want before deciding). */
+export const VOTE_STATUSES = ['New Submission', 'Initial Review', 'Technical Evaluation', 'Information Required'];
+export const votable = (t: AiLite) => VOTE_STATUSES.includes(t.status) && !t.deprecated_at;
 /** Skills and MCP tools go to the "AI Skills & MCP" repository; every other solution to the "AI Solutions" repository. */
 export const kindOf = (t: AiLite & { category?: string }): 'skill' | 'solution' => (t.eval_method ? (['AI Skill', 'MCP Tool'].includes(t.eval_method) ? 'skill' : 'solution') : t.category === SKILL_CATEGORY ? 'skill' : 'solution');
 
 /* ------------------------------------------------------------ validation */
 const s = (v: unknown) => String(v ?? '').replace(/\r\n/g, '\n').trim();
-export interface NewAi { title: string; category: string; software: string; software_other?: string | null; request_type: string; skill_kind?: string | null; description: string; current_workflow: string; proposed_workflow: string; expected_outcome: string; expected_value: string; priority: string;
+export interface NewAi { title: string; category?: string; software: string; software_other?: string | null; request_type: string; skill_kind?: string | null; description: string; current_workflow: string; proposed_workflow: string; expected_outcome: string; expected_value: string; priority: string;
   software_version?: string | null; existing_tools?: string | null; reference_standards?: string | null; api_requirements?: string | null; constraints_text?: string | null }
 const LIMITS: Record<string, number> = { title: 150, software_other: 80, description: 4000, current_workflow: 4000, proposed_workflow: 4000, expected_outcome: 3000, expected_value: 3000, software_version: 80, existing_tools: 1000, reference_standards: 1000, api_requirements: 1000, constraints_text: 1000 };
 /** The first problem with a new ticket, or null. Everything is mandatory except the optional technical fields. */
 export function validateAiNew(b: Partial<NewAi>): string | null {
   const one = (list: readonly string[], v: unknown) => list.includes(s(v));
   if (s(b.title).length < 5) return 'Enter a ticket title (at least 5 characters)';
-  if (!one(AI_CATEGORIES, b.category)) return 'Select the request category'; if (!one(AI_SOFTWARE, b.software)) return 'Select the related software / platform';
+  if (!one(AI_SOFTWARE, b.software)) return 'Select the related software / platform';
   if (s(b.software) === 'Others' && s(b.software_other).length < 2) return 'Write the name of the software';
   if (!one(AI_REQUEST_TYPES, b.request_type)) return 'Select the request type';
-  if (s(b.category) === SKILL_CATEGORY && !one(AI_SKILL_KINDS, b.skill_kind)) return 'Select what kind of Skill request this is';
+  if (SKILL_TYPES.includes(s(b.request_type)) && !one(AI_SKILL_KINDS, b.skill_kind)) return 'Select what kind of Skill request this is';
   if (s(b.description).length < 20) return 'Describe the request (at least 20 characters)'; if (s(b.current_workflow).length < 10) return 'Describe the current workflow or the existing problem';
   if (s(b.proposed_workflow).length < 10) return 'Describe the AI-assisted workflow you propose'; if (s(b.expected_outcome).length < 10) return 'Describe the expected outcome';
   if (s(b.expected_value).length < 5) return 'Describe the expected value or quality improvement'; if (!one(AI_PRIORITIES, b.priority)) return 'Select the priority';
@@ -205,7 +209,7 @@ export function mgmtKpis(list: AiRow[], today: string) {
 /** Requests that keep coming back (same category and software, two or more tickets): the best candidates for one shared company-wide automation. */
 export function recurring(list: AiRow[]): { category: string; software: string; count: number; votes: number; open: number }[] {
   const m = new Map<string, { category: string; software: string; count: number; votes: number; open: number }>();
-  for (const t of list) { if (['Rejected', 'Duplicate Request', 'Already Available Solution', 'Not Technically Feasible', 'Outside BIM Department Scope'].includes(t.status)) continue; const k = `${t.category}|${t.software}`; const e = m.get(k) ?? m.set(k, { category: t.category, software: t.software, count: 0, votes: 0, open: 0 }).get(k)!; e.count++; e.votes += t.votes ?? 0; if (!isFinished(t.status)) e.open++; }
+  for (const t of list) { if (['Rejected', 'Duplicate Request', 'Already Available Solution', 'Not Technically Feasible', 'Outside BIM Department Scope'].includes(t.status)) continue; const ty = (t as any).request_type || t.category; const k = `${ty}|${t.software}`; const e = m.get(k) ?? m.set(k, { category: ty, software: t.software, count: 0, votes: 0, open: 0 }).get(k)!; e.count++; e.votes += t.votes ?? 0; if (!isFinished(t.status)) e.open++; }
   return [...m.values()].filter((e) => e.count >= 2).sort((a, b) => b.count - a.count || b.votes - a.votes);
 }
 export function workload(list: AiRow[], engineers: { id: string; name: string }[], today: string) {
@@ -217,6 +221,20 @@ export function workload(list: AiRow[], engineers: { id: string; name: string }[
 export const matches = (t: { ticket_no: number; title: string; category: string; software: string }, term: string) => {
   const n = (x: string) => x.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase(); const hay = n(`${aiNo(t.ticket_no)} ${t.ticket_no} ${t.title} ${t.category} ${t.software}`); return n(term).split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
 };
+
+/* ------------------------------------------------------------ timeline */
+/** The progress line of a ticket: Requested, Under study, Approved, In Progress, Testing, Published; declined tickets end in Rejected. */
+export const TIMELINE_MAIN: [string, string][] = [['Requested', '#8C8C8C'], ['Under study', '#F8CBAD'], ['Approved', '#FFC000'], ['In Progress', '#9DDCF9'], ['Testing', '#0E7AA3'], ['Published', '#92D86B']];
+export const TIMELINE_REJECT: [string, string][] = [['Requested', '#8C8C8C'], ['Under study', '#F8CBAD'], ['Rejected', '#FF0000']];
+const STAGE_OF_STATUS: Record<string, number> = { 'New Submission': 0, 'Initial Review': 1, 'Information Required': 1, 'Technical Evaluation': 1, Deferred: 1, 'Accepted for R&D': 2, Development: 3, 'Modification Required': 3, 'Internal Testing': 4, 'Requester Testing': 4, 'Final Approval': 4, Released: 5 };
+const DECLINED = ['Rejected', 'Duplicate Request', 'Already Available Solution', 'Not Technically Feasible', 'Outside BIM Department Scope'];
+export interface TimelineStep { label: string; color: string; done: boolean; current: boolean }
+export function timelineOf(t: { status: string; resume_status?: string | null; released_at?: string | null }): { steps: TimelineStep[]; rejected: boolean; stage: string } {
+  const st = (t.status === 'On Hold' || t.status === 'Pending External Dependency') ? (t.resume_status || 'Technical Evaluation') : t.status;
+  const rejected = DECLINED.includes(st) || (st === 'Closed' && !t.released_at);
+  const track = rejected ? TIMELINE_REJECT : TIMELINE_MAIN; const idx = rejected ? 2 : st === 'Closed' ? 5 : (STAGE_OF_STATUS[st] ?? 0);
+  return { steps: track.map(([label, color], i) => ({ label, color, done: i <= idx, current: i === idx })), rejected, stage: track[idx][0] };
+}
 
 /* ------------------------------------------------------------ e-mail texts */
 type MailT = { ticket_no: number | string; title: string; category: string; software: string; priority: string };

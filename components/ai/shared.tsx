@@ -1,7 +1,7 @@
 'use client';
 import { Badge } from '@/components/ui';
 import { api, guardDownload, saveBlob } from '@/lib/client';
-import { AI_FILE_EXTS, AI_FILE_MAX, aiFileOk, statusTone, type AiRow } from '@/lib/aiTickets';
+import { AI_FILE_EXTS, AI_FILE_MAX, aiFileOk, statusTone, timelineOf, type AiRow } from '@/lib/aiTickets';
 
 /** A ticket as the list endpoint sends it. */
 export interface Row extends AiRow { request_type?: string; votes: number; voted: boolean; updated_at: string; status_at: string; progress: number; is_sample?: boolean }
@@ -13,6 +13,17 @@ const PTONE = { Low: 'gray', Medium: 'blue', High: 'amber', Urgent: 'red' } as c
 export const PriorityPill = ({ p }: { p: string }) => <Badge tone={(PTONE as any)[p] ?? 'gray'}>{p}</Badge>;
 export const Progress = ({ v }: { v: number }) => <div className="flex items-center gap-2" title={`${v}%`}><div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-brand-500" style={{ width: `${v}%` }} /></div><span className="text-xs text-slate-500">{v}%</span></div>;
 
+/** The colour-coded progress line (Requested > Under study > Approved > In Progress > Testing > Published, or ending in Rejected). */
+export function Timeline({ t, labels }: { t: { status: string; resume_status?: string | null; released_at?: string | null }; labels?: boolean }) {
+  const { steps, rejected, stage } = timelineOf(t); const dot = labels ? 20 : 14;
+  return (<div className={labels ? 'w-full max-w-xl' : 'min-w-[8.5rem]'} role="img" aria-label={`Progress: ${stage}. ${steps.map((x) => `${x.label}${x.done ? ' reached' : ''}`).join(', ')}`} title={stage}>
+    <div className="flex items-center">{steps.map((x, i) => <div key={x.label} className={`flex items-center ${i ? 'flex-1' : ''}`}>
+      {i > 0 && <div className="h-0.5 flex-1" style={{ background: x.done ? (rejected ? '#0E5C7D' : '#111827') : '#CBD5E1' }} />}
+      <div className="relative flex shrink-0 flex-col items-center">{labels && <span className={`absolute bottom-full mb-1 whitespace-nowrap text-xs ${x.current ? 'font-semibold text-slate-900' : 'text-slate-500'}`}>{x.label}</span>}
+        <span className={`block rounded-full border ${x.current ? 'ring-2 ring-brand-400 ring-offset-1' : ''}`} style={{ width: dot, height: dot, background: x.done ? x.color : '#FFFFFF', borderColor: x.done ? '#111827' : '#CBD5E1' }} /></div></div>)}</div>
+    {!labels && <p className="mt-0.5 text-[11px] font-medium text-slate-600">{stage}</p>}
+  </div>);
+}
 /** A table as a CSV file (opens in Excel, any language). */
 export function downloadCsv(name: string, rows: (string | number | null | undefined)[][]) {
   guardDownload(); const esc = (v: unknown) => { const s = String(v ?? '').replace(/\r?\n/g, ' '); return /[",;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };

@@ -49,8 +49,8 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   return handle(async () => {
     const me = await requireTab('/ai-tickets'); const id = uuid.parse((await ctx.params).id); const b = act.parse(await json(req)); const who = me.full_name || me.email;
     const t0 = await loadAi(id); if (!t0) throw new ApiError(404, 'Ticket not found');
-    if (b.action === 'vote') {   /* every user votes on an approved ticket; he does not need to see the ticket itself */
-      if (!votable(t0)) throw new ApiError(400, 'Only approved tickets can be voted on');
+    if (b.action === 'vote') {   /* every user may vote while a ticket is Submitted or Under study; he does not need to see the ticket itself */
+      if (!votable(t0)) throw new ApiError(400, 'Voting is open only while a ticket is submitted or under study');
       if (b.on) await q('insert into ai_ticket_votes(ticket_id,user_id) values($1,$2) on conflict do nothing', [id, me.id]); else await q('delete from ai_ticket_votes where ticket_id=$1 and user_id=$2', [id, me.id]);
       return ok({ votes: Number((await one<{ n: number }>('select count(*)::int as n from ai_ticket_votes where ticket_id=$1', [id]))?.n ?? 0), voted: b.on });
     }

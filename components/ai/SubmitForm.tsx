@@ -6,7 +6,7 @@ import { Badge, Field, useToast } from '@/components/ui';
 import { useProfile } from '@/components/profile';
 import { useApp } from '@/components/store';
 import { api } from '@/lib/client';
-import { AI_CATEGORIES, AI_FILE_KINDS, AI_PRIORITIES, AI_PROJECT, AI_REQUEST_TYPES, AI_SKILL_KINDS, AI_SOFTWARE, SKILL_CATEGORY, aiNo, matches, safeUrl, validateAiNew } from '@/lib/aiTickets';
+import { AI_FILE_KINDS, AI_PRIORITIES, AI_PROJECT, AI_REQUEST_TYPES, AI_SKILL_KINDS, AI_SOFTWARE, SKILL_TYPES, aiNo, matches, safeUrl, validateAiNew } from '@/lib/aiTickets';
 import { checkFile, sendFile, sizeText, type Row } from './shared';
 
 const HELP = {
@@ -20,10 +20,10 @@ const HELP = {
 type Att = { key: string; file?: File; url?: string; kind: string };
 const dim = 'cursor-not-allowed bg-slate-100 text-slate-500 opacity-70';
 
-/** Submit New Request. The requester's details come from his profile (dimmed). The project is always BIM – R&D. */
+/** Submit New Ticket. The requester's details come from his profile (dimmed). The project is always BIM – R&D. */
 export function SubmitForm({ rows, onCreated }: { rows: Row[]; onCreated: (id: string) => void }) {
   const toast = useToast(); const { me } = useApp(); const { state: ps, ask } = useProfile(); const [busy, setBusy] = useState(false);
-  const [f, setF] = useState<Record<string, string>>({ title: '', category: '', software: '', software_other: '', request_type: '', skill_kind: '', description: '', current_workflow: '', proposed_workflow: '', expected_outcome: '', expected_value: '', priority: 'Medium', software_version: '', existing_tools: '', reference_standards: '', api_requirements: '', constraints_text: '' });
+  const [f, setF] = useState<Record<string, string>>({ title: '', software: '', software_other: '', request_type: '', skill_kind: '', description: '', current_workflow: '', proposed_workflow: '', expected_outcome: '', expected_value: '', priority: 'Medium', software_version: '', existing_tools: '', reference_standards: '', constraints_text: '' });
   const [atts, setAtts] = useState<Att[]>([]); const [link, setLink] = useState(''); const [linkKind, setLinkKind] = useState('reference'); const [tech, setTech] = useState(false); const fileRef = useRef<HTMLInputElement>(null);
   const [repo, setRepo] = useState<{ id: string; ticket_no: number; title: string; category: string; software: string; stage: string }[]>([]);
   useEffect(() => { api<{ items: any[] }>('/api/ai-tickets/repository').then((r) => setRepo(r.items)).catch(() => {}); }, []);
@@ -31,8 +31,8 @@ export function SubmitForm({ rows, onCreated }: { rows: Row[]; onCreated: (id: s
   const p = ps?.profile; const filled = !!ps?.complete;
   /* "Has it already been asked?": while the title is typed, similar tickets and solutions of the repository are listed */
   const similar = useMemo(() => (f.title.trim().length < 4 ? [] : repo.filter((x) => matches(x, f.title)).slice(0, 5)), [repo, f.title]);
-  const isSkill = f.category === SKILL_CATEGORY;
-  const info: [string, string][] = [['Project', AI_PROJECT], ['Requester name', (filled && p?.full_name) || me.full_name || ''], ['Requester e-mail', me.email], ['Business Unit', filled ? p!.business_unit : ''], ['Discipline (Department)', filled ? p!.department : ''], ['Ext. No.', filled ? p!.ext : ''], ['Mobile No.', filled ? p!.mobile ?? '' : ''], ['Graduation year', filled ? String(p!.graduation_year ?? '') : '']];
+  const isSkill = SKILL_TYPES.includes(f.request_type);
+  const info: [string, string][] = [['Project', AI_PROJECT], ['Requester name', (filled && p?.full_name) || me.full_name || ''], ['Requester e-mail', me.email], ['Business Unit', filled ? p!.business_unit : ''], ['Discipline (Department)', filled ? p!.department : ''], ['Position', filled ? p!.position : ''], ['Ext. No.', filled ? p!.ext : ''], ['Mobile No.', filled ? p!.mobile ?? '' : ''], ['Graduation year', filled ? String(p!.graduation_year ?? '') : '']];
   const addFiles = (fl: FileList | null) => { const ok: Att[] = []; for (const x of [...(fl ?? [])]) { const m = checkFile(x); if (m) toast(m, 'err'); else ok.push({ key: Math.random().toString(36).slice(2), file: x, kind: /^image\//.test(x.type) ? 'attachment' : 'sample' }); } setAtts((a) => [...a, ...ok].slice(0, 15)); };
   const addLink = () => { const u = safeUrl(link); if (!u) { toast('The link must start with http:// or https://', 'err'); return; } setAtts((a) => [...a, { key: Math.random().toString(36).slice(2), url: u, kind: linkKind }].slice(0, 15)); setLink(''); };
   const submit = async () => {
@@ -58,7 +58,6 @@ export function SubmitForm({ rows, onCreated }: { rows: Row[]; onCreated: (id: s
         <ul className="space-y-1">{similar.map((x) => <li key={x.id} className="flex flex-wrap items-center gap-2"><span className="font-mono text-xs text-slate-500">{aiNo(x.ticket_no)}</span><span>{x.title}</span><Badge tone="blue">{x.stage}</Badge></li>)}</ul>
         <p className="mt-1 text-xs text-slate-600">Approved requests can be voted on in the repository. Send a new request only if yours is different.</p></div>}
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Request category *"><select className="input" value={f.category} onChange={(e) => set('category', e.target.value)}><option value="">— select —</option>{AI_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></Field>
         <Field label="Request type *"><select className="input" value={f.request_type} onChange={(e) => set('request_type', e.target.value)}><option value="">— select —</option>{AI_REQUEST_TYPES.map((c) => <option key={c}>{c}</option>)}</select></Field>
         <Field label="Related software / platform *"><select className="input" value={f.software} onChange={(e) => set('software', e.target.value)}><option value="">— select —</option>{AI_SOFTWARE.map((c) => <option key={c}>{c}</option>)}</select></Field>
         {f.software === 'Others' ? <Field label="Name of the software *"><input className="input" value={f.software_other} maxLength={80} onChange={(e) => set('software_other', e.target.value)} /></Field> : <Field label="Priority *"><select className="input" value={f.priority} onChange={(e) => set('priority', e.target.value)}>{AI_PRIORITIES.map((c) => <option key={c}>{c}</option>)}</select></Field>}
@@ -80,11 +79,10 @@ export function SubmitForm({ rows, onCreated }: { rows: Row[]; onCreated: (id: s
         <button type="button" className="btn-ghost btn-sm" aria-label="Remove" onClick={() => setAtts((x) => x.filter((y) => y.key !== a.key))}><Trash2 size={14} /></button></li>)}</ul>}
       <p className="text-xs text-amber-700">Do not attach files that are confidential beyond the company. Tickets are never sent to an outside AI service.</p></section>
 
-    <section className="card p-4"><button type="button" className="flex w-full items-center justify-between text-left text-sm font-semibold text-brand-900" onClick={() => setTech(!tech)} aria-expanded={tech}><span>4. Technical details (optional)</span><span className="btn-ghost btn-sm">{tech ? 'Hide' : <><Plus size={14} />Show</>}</span></button>
+    <section className="card p-4"><button type="button" className="flex w-full items-center justify-between text-left text-sm font-semibold text-brand-900" onClick={() => setTech(!tech)} aria-expanded={tech}><span>4. Additional details (optional)</span><span className="btn-ghost btn-sm">{tech ? 'Hide' : <><Plus size={14} />Show</>}</span></button>
       {tech && <div className="mt-3 grid gap-3 sm:grid-cols-2"><Field label="Software version"><input className="input" value={f.software_version} maxLength={80} onChange={(e) => set('software_version', e.target.value)} placeholder="e.g. Revit 2025" /></Field>
         <Field label="Existing AI tools or MCP Skills involved"><input className="input" value={f.existing_tools} maxLength={1000} onChange={(e) => set('existing_tools', e.target.value)} /></Field>
         <Field label="Reference standards or company documents"><input className="input" value={f.reference_standards} maxLength={1000} onChange={(e) => set('reference_standards', e.target.value)} placeholder="BEP, EIR, company standard..." /></Field>
-        <Field label="Known API or integration requirements"><input className="input" value={f.api_requirements} maxLength={1000} onChange={(e) => set('api_requirements', e.target.value)} /></Field>
         <div className="sm:col-span-2"><Field label="Additional technical constraints"><textarea className="input min-h-[60px]" value={f.constraints_text} maxLength={1000} onChange={(e) => set('constraints_text', e.target.value)} /></Field></div></div>}</section>
 
     <div className="flex items-center justify-end gap-3"><p className="text-xs text-slate-500">Fields marked * are required.</p><button className="btn-primary" disabled={busy} onClick={submit}>{busy ? 'Sending…' : 'Submit request'}</button></div>
