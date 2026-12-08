@@ -1,14 +1,16 @@
 'use client';
 import { useMemo, useState } from 'react';
-import { Download } from 'lucide-react';
-import { DataTable, Empty, SearchBox, type Col } from '@/components/ui';
+import { Download, ThumbsUp } from 'lucide-react';
+import { DataTable, Empty, SearchBox, useToast, type Col } from '@/components/ui';
+import { api } from '@/lib/client';
 import { fmtDate, todayLocal } from '@/lib/client';
-import { AI_PROJECT, AI_REQUEST_TYPES, AI_SOFTWARE, AI_STATUSES, RD_BUCKETS, aiNo, inRdBucket, isOverdue, matches, priorityRank, timelineOf } from '@/lib/aiTickets';
+import { AI_PROJECT, AI_REQUEST_TYPES, AI_SOFTWARE, AI_STATUSES, RD_BUCKETS, aiNo, inRdBucket, isOverdue, matches, priorityRank, timelineOf, votable } from '@/lib/aiTickets';
 import { PriorityPill, StatusPill, Timeline, downloadCsv, type Ctx, type Row } from './shared';
 
 /** My Tickets (everybody) and R&D Ticket Management (R&D team): the same table with the filters of the specification. */
 export function TicketList({ ctx, mode, bucket, setBucket }: { ctx: Ctx; mode: 'mine' | 'rd'; bucket: string; setBucket: (b: string) => void }) {
-  const today = todayLocal(); const me = { id: ctx.meId, role: ctx.admin ? 'admin' : 'rd_engineer' };
+  const toast = useToast(); const today = todayLocal();
+  const vote = async (r: Row) => { try { await api(`/api/ai-tickets/${r.id}`, { method: 'PATCH', body: { action: 'vote', on: !r.voted } }); await ctx.reload(); } catch (e: any) { toast(e.message, 'err'); } }; const me = { id: ctx.meId, role: ctx.admin ? 'admin' : 'rd_engineer' };
   const [q, setQ] = useState(''); const [f, setF] = useState({ status: '', type: '', software: '', engineer: '', project: '', from: '', to: '' }); const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
   const base = useMemo(() => (mode === 'mine' ? ctx.rows.filter((r) => r.requester_id === ctx.meId) : ctx.rows), [ctx.rows, ctx.meId, mode]);
   const shown = useMemo(() => base.filter((r) => (mode !== 'rd' || inRdBucket(bucket, r, me, today)) && (!q.trim() || matches(r, q)) && (!f.status || r.status === f.status) && (!f.type || r.request_type === f.type) && (!f.software || r.software === f.software)
@@ -24,6 +26,7 @@ export function TicketList({ ctx, mode, bucket, setBucket }: { ctx: Ctx; mode: '
     { key: 'status', header: 'Status', sort: (r) => r.status, render: (r) => <span className="inline-flex flex-wrap items-center gap-1"><StatusPill s={r.status} />{isOverdue(r, today) && <span className="text-[10px] font-semibold text-red-600">OVERDUE</span>}</span> },
     { key: 'eng', header: 'Engineer', hideBelow: 'md', sort: (r) => r.assignee_name ?? '', render: (r) => <span className="text-xs">{r.assignee_name ?? <span className="text-slate-400">Unassigned</span>}</span> },
     { key: 'progress', header: 'Progress', hideBelow: 'md', sort: (r) => timelineOf(r).steps.filter((x) => x.done).length, render: (r) => <Timeline t={r} /> },
+    ...(mode === 'rd' ? [{ key: 'votes', header: 'Votes', sort: (r: Row) => r.votes, render: (r: Row) => votable(r) ? <button type="button" className={`btn-sm ${r.voted ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={r.voted} aria-label={`${r.voted ? 'Remove vote from' : 'Vote for'} ${aiNo(r.ticket_no)}`} onClick={(e) => { e.stopPropagation(); vote(r); }}><ThumbsUp size={13} />{r.votes}</button> : <span className="text-xs text-slate-400">{r.votes || ''}</span> }] : []),
     { key: 'date', header: 'Submitted', sort: (r) => r.created_at, render: (r) => <span className="whitespace-nowrap text-xs">{fmtDate(r.created_at)}</span> },
   ];
   const exportCsv = () => downloadCsv(`ai-tickets-${today}.csv`, [['No.', 'Title', 'Software', 'Type', 'Priority', 'Status', 'Requester', 'Business Unit', 'Department', 'Engineer', 'Progress %', 'Votes', 'Delivery date', 'Submitted', 'Decided', 'Released'],
