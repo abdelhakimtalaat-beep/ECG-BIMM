@@ -9,7 +9,7 @@ import { api } from '@/lib/client';
 import { INCOMPLETE_MESSAGE, type Profile } from '@/lib/profile';
 import { Modal } from './ui';
 
-export interface ProfileState { profile: Profile & { saved: boolean }; complete: boolean; required: boolean; missing: string[] }
+export interface ProfileState { profile: Profile & { saved: boolean; photo_id?: string | null }; complete: boolean; required: boolean; missing: string[] }
 interface Ctx { state: ProfileState | null; reload: () => Promise<void>; ask: () => boolean }
 const C = createContext<Ctx>({ state: null, reload: async () => {}, ask: () => true });
 export const useProfile = () => useContext(C);

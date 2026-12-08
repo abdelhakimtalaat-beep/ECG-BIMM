@@ -1,7 +1,8 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { CheckCircle2 } from 'lucide-react';
+import { CheckCircle2, ImagePlus, Trash2 } from 'lucide-react';
+import { ImageCropper } from '@/components/ImageCropper';
 import { useApp } from '@/components/store';
 import { useProfile } from '@/components/profile';
 import { Field, PageHeader, Spinner, useToast } from '@/components/ui';
@@ -13,11 +14,15 @@ type Form = { full_name: string; business_unit: string; branch: string; departme
 export default function ProfilePage() {
   const { refresh } = useApp(); const { state, reload } = useProfile(); const toast = useToast(); const router = useRouter();
   const [f, setF] = useState<Form | null>(null); const [busy, setBusy] = useState(false);
+  const [crop, setCrop] = useState<File | null>(null); const pick = useRef<HTMLInputElement>(null); const [pbusy, setPbusy] = useState(false);
   useEffect(() => { if (state && !f) { const p = state.profile; setF({ full_name: p.full_name ?? '', business_unit: p.business_unit, branch: p.branch, department: p.department, ext: p.ext, mobile: p.mobile ?? '', serial_no: p.serial_no, position: p.position, graduation_year: p.graduation_year ? String(p.graduation_year) : '' }); } }, [state, f]);
   if (!f) return <div><PageHeader title="My profile" /><Spinner label="Loading" /></div>;
 
   const set = (k: keyof Form) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const setBu = (e: { target: { value: string } }) => { const bu = e.target.value; setF({ ...f, business_unit: bu, department: departmentsOf(bu).includes(f.department) ? f.department : '' }); };   /* the Department list follows the Business Unit */
+  const photo = state?.profile.photo_id ? `/api/profile/photo?v=${state.profile.photo_id}` : null; const initial = (f.full_name || 'U').trim()[0]?.toUpperCase();
+  const sendPhoto = async (b: Blob) => { setPbusy(true); try { await api('/api/profile/photo', { raw: b, headers: { 'Content-Type': 'image/jpeg' } }); toast('Photo saved'); await reload(); refresh(); } catch (e: any) { toast(e.message, 'err'); } finally { setPbusy(false); } };
+  const removePhoto = async () => { setPbusy(true); try { await api('/api/profile/photo', { method: 'DELETE' }); toast('Photo removed'); await reload(); refresh(); } catch (e: any) { toast(e.message, 'err'); } finally { setPbusy(false); } };
   const bad = validateProfile(cleanProfile(f)); const year = new Date().getFullYear();
   const save = async () => {
     setBusy(true);
@@ -29,6 +34,14 @@ export default function ProfilePage() {
     <PageHeader title="My profile" subtitle="Your details are added to every ticket you send. All fields are required except the mobile number." />
     {state?.complete ? <p className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-800"><CheckCircle2 size={16} />Your profile is complete.</p>
       : state?.required ? <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">Please fill in your profile. You need it before you can send a ticket, an idea or a message.</p> : null}
+    <section className="card flex flex-wrap items-center gap-4 p-5" aria-label="Profile photo">
+      {photo ? <img src={photo} alt="Your photo" className="h-24 w-24 rounded-full object-cover ring-2 ring-slate-200" /> : <span className="flex h-24 w-24 items-center justify-center rounded-full bg-brand-600 text-3xl font-semibold text-white" aria-hidden>{initial}</span>}
+      <div><p className="text-sm font-semibold text-brand-900">Photo <span className="font-normal text-slate-500">(optional)</span></p><p className="mb-2 text-xs text-slate-500">You can move and zoom the photo to crop it. PNG, JPEG or WebP.</p>
+        <div className="flex flex-wrap gap-2"><input ref={pick} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { const x = e.target.files?.[0]; e.target.value = ''; if (x) setCrop(x); }} />
+          <button type="button" className="btn-secondary btn-sm" disabled={pbusy} onClick={() => pick.current?.click()}><ImagePlus size={14} />{photo ? 'Change photo' : 'Upload photo'}</button>
+          {photo && <button type="button" className="btn-ghost btn-sm" disabled={pbusy} onClick={removePhoto}><Trash2 size={14} />Remove</button>}</div></div>
+    </section>
+    {crop && <ImageCropper file={crop} title="Crop your photo" outWidth={400} aspects={[{ label: 'Square', value: 1 }]} onCancel={() => setCrop(null)} onDone={async (b) => { setCrop(null); await sendPhoto(b); }} />}
     <form className="card grid grid-cols-1 gap-4 p-5 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); if (!bad && !busy) save(); }}>
       <div className="sm:col-span-2"><Field label="Name *"><input className="input" maxLength={120} value={f.full_name} onChange={set('full_name')} autoComplete="name" placeholder="Your full name" /></Field></div>
       <Field label="Business Unit *"><select className="input" value={f.business_unit} onChange={setBu}><option value="">— select the Business Unit —</option>{BUSINESS_UNIT_LIST.map((b) => <option key={b}>{b}</option>)}</select></Field>

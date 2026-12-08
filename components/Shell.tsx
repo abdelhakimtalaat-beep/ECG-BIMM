@@ -28,7 +28,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const th = useTheme(); const inst = useInstall(); const [help, setHelp] = useState(false);
   const prof = useProfile().state; const profileTodo = !!prof && prof.required && !prof.complete;
   const [q, setQ] = useState(''); const [cur, setCur] = useState(''); const [nxt, setNxt] = useState('');
-  const myPhoto = me.employee_id ? appData?.employees.find((e) => e.id === me.employee_id)?.photo_id : null;
+  const ownPhoto = prof?.profile.photo_id ? `/api/profile/photo?v=${prof.profile.photo_id}` : null;   /* the photo chosen in My profile comes first, then the org-chart photo */
+  const myPhoto = ownPhoto ?? (me.employee_id ? (() => { const id = appData?.employees.find((e) => e.id === me.employee_id)?.photo_id; return id ? `/api/files/${id}` : null; })() : null);
   const entries: (NavLeaf | NavGroup)[] = [];
   for (const n of me.role === 'admin' ? [...NAV, { href: '/admin', label: 'Administration', short: 'Administration', icon: Settings } as NavLeaf] : NAV) {
     if ('children' in n) { const kids = n.children.filter((k) => (k.admin ? me.role === 'admin' : canSeeTab(me, k.href)));   /* E-mail Statistics is for the Administrator only */ if (kids.length) entries.push({ ...n, children: kids }); }
@@ -84,7 +85,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <button className="btn-ghost btn-sm ml-auto" onClick={th.toggle} aria-label={th.theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} title={th.theme === 'dark' ? 'Light mode' : 'Dark mode'}>{th.theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}</button>
           <div className="relative">
             <button className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-slate-100" onClick={() => setMenu(!menu)} aria-expanded={menu}>
-              {myPhoto ? <img src={`/api/files/${myPhoto}`} alt="" className="h-8 w-8 rounded-full object-cover" /> : <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-600 text-sm font-semibold text-white">{(me.full_name || me.email)[0].toUpperCase()}</span>}
+              {myPhoto ? <img src={myPhoto} alt="" className="h-8 w-8 rounded-full object-cover" /> : <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-600 text-sm font-semibold text-white">{(me.full_name || me.email)[0].toUpperCase()}</span>}
               <span className="hidden text-left leading-tight sm:block"><span className="block text-sm font-medium text-slate-800">{me.full_name || me.email}</span><span className="block text-xs text-slate-500">{roleLabel(me.role)}</span></span><ChevronDown size={14} />
             </button>
             {menu && <div className="absolute right-0 z-40 mt-1 w-56 rounded-lg border border-slate-200 bg-white p-1 shadow-xl" onMouseLeave={() => setMenu(false)}>
