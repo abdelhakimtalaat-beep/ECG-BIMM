@@ -94,3 +94,27 @@ export function stagesFor(projectStages: string[] | null | undefined): { stages:
   const own = (projectStages ?? []).filter(Boolean); const list = own.length ? own : SCHEDULE_STAGE_ORDER.slice(0, 7);
   return { stages: [...new Set(list)].sort((a, b) => stageRank(a) - stageRank(b) || a.localeCompare(b)), fromScope: own.length > 0 };
 }
+
+/* ------------------------------------------------------------ export (image / PDF) */
+export type ExportLevel = 'buildings' | 'stages' | 'activities';
+export interface FlatRow { kind: 'building' | 'stage' | 'activity'; label: string; planned_start: string | null; planned_end: string | null; actual_start: string | null; actual_end: string | null; pct: number; status: string; late: number; custom?: boolean }
+/** The rows of an exported chart: only the chosen buildings and stages, down to the chosen level. A building or stage row summarises its activities (earliest start, latest finish). */
+export function flatRows(groups: Group[], o: { level: ExportLevel; content_ids?: string[]; stages?: string[]; today: string }): FlatRow[] {
+  const out: FlatRow[] = []; const span = (acts: Act[]): Omit<FlatRow, 'kind' | 'label'> => {
+    const min = (v: (string | null)[]) => v.filter(Boolean).sort()[0] ?? null; const max = (v: (string | null)[]) => v.filter(Boolean).sort().pop() ?? null; const pct = percentDone(acts);
+    const all = acts.length > 0 && acts.every((a) => a.actual_end); const started = min(acts.map((a) => a.actual_start));
+    return { planned_start: min(acts.map((a) => a.planned_start)), planned_end: max(acts.map((a) => a.planned_end)), actual_start: started, actual_end: all ? max(acts.map((a) => a.actual_end)) : null, pct, status: `${pct}% done`, late: acts.filter((a) => delayDays(a, o.today) > 0).length };
+  };
+  for (const g of groups) {
+    if (o.content_ids && !o.content_ids.includes(g.content.id)) continue;
+    const stages = g.stages.filter((s) => !o.stages || o.stages.includes(s.stage)); if (!stages.length) continue;
+    out.push({ kind: 'building', label: g.content.name, ...span(stages.flatMap((s) => s.acts)) });
+    if (o.level === 'buildings') continue;
+    for (const s of stages) {
+      out.push({ kind: 'stage', label: s.stage, ...span(s.acts) });
+      if (o.level === 'stages') continue;
+      for (const a of s.acts) out.push({ kind: 'activity', label: a.activity, planned_start: a.planned_start, planned_end: a.planned_end, actual_start: a.actual_start, actual_end: a.actual_end, pct: a.actual_end ? 100 : 0, status: statusOf(a, o.today), late: delayDays(a, o.today) > 0 ? 1 : 0, custom: a.is_custom });
+    }
+  }
+  return out;
+}

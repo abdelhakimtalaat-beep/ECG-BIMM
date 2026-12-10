@@ -2,8 +2,8 @@
 import { useMemo, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { Confirm, Field, Modal, useToast } from '@/components/ui';
-import { api } from '@/lib/client';
-import { SCHEDULE_ACTIVITIES, buildNew, cleanName, datesError, type Act, type Content } from '@/lib/schedule';
+import { api, fmtDate, guardDownload, saveBlob } from '@/lib/client';
+import { SCHEDULE_ACTIVITIES, buildNew, cleanName, datesError, flatRows, type Act, type Content, type ExportLevel, type Group } from '@/lib/schedule';
 
 const Check = ({ checked, onChange, label, sub }: { checked: boolean; onChange: (v: boolean) => void; label: string; sub?: string }) => <label className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-sm hover:bg-slate-50"><input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} /><span>{label}</span>{sub && <span className="text-xs text-slate-400">{sub}</span>}</label>;
 const toggle = (list: string[], v: string, on: boolean) => (on ? [...new Set([...list, v])] : list.filter((x) => x !== v));
@@ -40,4 +40,30 @@ export function EditActivity({ projectId, act, building, onClose, onDone }: { pr
       <p className="text-xs text-slate-500">Leave “Actual finish” empty while the activity is open. Dates can be left empty and entered later.</p></div>
     <Confirm open={del} title="Delete activity" message={`Delete “${act.activity}” (${building}, ${act.stage}) from the schedule?`} confirmLabel="Delete" danger onClose={() => setDel(false)} onConfirm={async () => { setDel(false); try { await api(`/api/projects/${projectId}/schedule/${act.id}`, { method: 'DELETE' }); toast('Deleted'); await onDone(); onClose(); } catch (e: any) { toast(e.message, 'err'); } }} />
   </Modal>);
+}
+
+/** Export the chart as an image (PNG) or a PDF: choose the detail level (buildings only, buildings and stages, or every activity) and which buildings and stages. */
+export function ExportDialog({ groups, projectName, today, onClose }: { groups: Group[]; projectName: string; today: string; onClose: () => void }) {
+  const toast = useToast(); const [fmt, setFmt] = useState<'png' | 'pdf'>('pdf'); const [level, setLevel] = useState<ExportLevel>('activities'); const [cs, setCs] = useState<string[]>(groups.map((g) => g.content.id));
+  const stageList = useMemo(() => [...new Set(groups.flatMap((g) => g.stages.map((s) => s.stage)))], [groups]); const [ss, setSs] = useState<string[]>(stageList); const [busy, setBusy] = useState(false);
+  const rows = useMemo(() => flatRows(groups, { level, content_ids: cs, stages: ss, today }), [groups, level, cs, ss, today]);
+  const go = async () => {
+    setBusy(true);
+    try {
+      guardDownload(); const { planChart, schedulePng, schedulePdf } = await import('@/lib/scheduleExport');
+      const sub = `${level === 'buildings' ? 'Buildings' : level === 'stages' ? 'Buildings and stages' : 'Buildings, stages and activities'} · printed ${fmtDate(today)}`;
+      const plan = planChart(rows, `Time Schedule · ${projectName}`, sub, today); if (!plan) { toast('Nothing to export: select at least one building and one stage', 'err'); setBusy(false); return; }
+      const blob = fmt === 'png' ? await schedulePng(plan) : await schedulePdf(plan); saveBlob(blob, `time-schedule-${projectName.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'project'}-${today}.${fmt}`); toast(fmt === 'png' ? 'Image saved' : 'PDF saved'); onClose();
+    } catch (e: any) { toast(e.message || 'Export failed', 'err'); setBusy(false); }
+  };
+  const radio = (v: ExportLevel, label: string, hint: string) => <label className="flex cursor-pointer items-start gap-2 rounded px-1 py-1 text-sm hover:bg-slate-50"><input type="radio" name="level" className="mt-1" checked={level === v} onChange={() => setLevel(v)} /><span><b>{label}</b><span className="block text-xs text-slate-500">{hint}</span></span></label>;
+  return (<Modal open onClose={onClose} wide title="Export the time schedule" footer={<><span className="mr-auto text-sm text-slate-600">{rows.length ? `${rows.length} rows` : 'Nothing selected'}</span><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy || !rows.length} onClick={go}>{busy ? 'Preparing…' : `Export ${fmt === 'png' ? 'image (PNG)' : 'PDF'}`}</button></>}>
+    <div className="grid gap-4 md:grid-cols-3">
+      <section><p className="label mb-1">File</p><div className="rounded-lg border border-slate-200 p-1"><label className="flex items-center gap-2 px-1 py-1 text-sm"><input type="radio" name="fmt" checked={fmt === 'pdf'} onChange={() => setFmt('pdf')} />PDF (A3 landscape, several pages if long)</label><label className="flex items-center gap-2 px-1 py-1 text-sm"><input type="radio" name="fmt" checked={fmt === 'png'} onChange={() => setFmt('png')} />Image (PNG)</label></div>
+        <p className="label mb-1 mt-3">Show</p><div className="rounded-lg border border-slate-200 p-1">{radio('buildings', 'Buildings only', 'One bar per building')}{radio('stages', 'Buildings and stages', 'A bar for each stage of each building')}{radio('activities', 'Every activity', 'Buildings, stages and all their activities')}</div></section>
+      <section><div className="mb-1 flex items-center justify-between"><p className="label">Buildings</p><button type="button" className="text-xs text-brand-700 underline" onClick={() => setCs(cs.length === groups.length ? [] : groups.map((g) => g.content.id))}>{cs.length === groups.length ? 'Clear' : 'Select all'}</button></div>
+        <div className="max-h-64 overflow-auto rounded-lg border border-slate-200 p-1">{groups.map((g) => <Check key={g.content.id} checked={cs.includes(g.content.id)} onChange={(v) => setCs(toggle(cs, g.content.id, v))} label={g.content.name} sub={`${g.acts.length}`} />)}</div></section>
+      <section><div className="mb-1 flex items-center justify-between"><p className="label">Stages</p><button type="button" className="text-xs text-brand-700 underline" onClick={() => setSs(ss.length === stageList.length ? [] : stageList)}>{ss.length === stageList.length ? 'Clear' : 'Select all'}</button></div>
+        <div className="max-h-64 overflow-auto rounded-lg border border-slate-200 p-1">{stageList.map((s) => <Check key={s} checked={ss.includes(s)} onChange={(v) => setSs(toggle(ss, s, v))} label={s} />)}</div></section>
+    </div></Modal>);
 }
