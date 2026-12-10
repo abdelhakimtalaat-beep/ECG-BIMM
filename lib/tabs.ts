@@ -10,6 +10,7 @@ export const NAV_TREE: (NavDef | NavGroupDef)[] = [
     { href: '/projects', label: 'Projects Portfolio', short: 'Portfolio' },
     { href: '/projects/clients', label: 'Clients', short: 'Clients' },
     { href: '/projects/map', label: 'Google Map', short: 'Google Map' },
+    { href: '/projects/schedule', label: 'Time Schedule', short: 'Time Schedule' },
     { href: '/process-map', label: 'BIM Process Map', short: 'Process Map', tabLabel: 'BIM Process Map' },
     { href: '/acc-stats', label: 'ACC Statistics', short: 'ACC Statistics' },
     { href: '/teams', label: 'Projects Workload', short: 'Projects Workload' },
