@@ -19,6 +19,7 @@ const act = z.discriminatedUnion('action', [
   z.object({ action: z.literal('answer'), text: z.string().trim().min(3, 'Write the answer').max(8000), image_id: uuid.nullish() }),
   z.object({ action: z.literal('return'), note: z.string().trim().min(3, 'Write what needs to change').max(2000) }),
   z.object({ action: z.literal('resolve'), text: z.string().trim().min(3, 'Write the answer').max(8000), image_id: uuid.nullish() }),
+  z.object({ action: z.literal('add_response'), text: z.string().trim().min(3, 'Write the response').max(8000), by: z.string().trim().min(2, 'Write who answered').max(120), at: z.string().trim().min(8, 'Choose the date and time'), image_id: uuid.nullish() }),
   z.object({ action: z.literal('watchers'), watchers: z.array(z.string()).max(30) }),
   z.object({ action: z.literal('reopen'), note: z.string().trim().min(3, 'Say why you are reopening it').max(2000) }),
 ]);
@@ -79,6 +80,11 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       const image = await loadImage(img); await setTicketTaskStatus(id, 'Completed');
       mail = later(() => mailTicket({ email: t.requester_email, name: t.requester_name }, mailRow(t), { kind: 'resolved', answer: b.text, hasImage: !!img, resolvedBy: resolver, reviewedBy: who }, image));
       later(() => mailWatchers(id, mailRow(t), { kind: 'resolved', answer: b.text, hasImage: !!img, resolvedBy: resolver, reviewedBy: who, watcherOf: t.requester_name }, [t.requester_email], image));   /* the ticket is closed: the watchers get the solution once */
+    } else if (b.action === 'add_response') {   /* Administrator: restores a response that was given before every answer was kept (it was overwritten). It only adds to the history; no e-mail is sent and the status does not change. */
+      if (!isAdmin(me)) throw new ApiError(403, 'Only the Administrator can add an earlier response');
+      const when = new Date(b.at); if (Number.isNaN(when.getTime()) || when.getTime() > Date.now() + 60_000 || when.getTime() < new Date(t.created_at).getTime() - 60_000) throw new ApiError(400, 'The date and time must be after the ticket was sent and not in the future');
+      const img = await okImage(b.image_id, t, me0.email);
+      await tx(async (c) => { await c.query('insert into ticket_events(ticket_id,at,by_name,action,note,internal,body,image_id) values($1,$2,$3,$4,$5,false,$6,$7)', [id, when.toISOString(), b.by, 'Solution sent to the requester', 'Added later by ' + who, b.text, img]); await audit(c, me0.email, 'update', 'ticket', id, `Query TS-${t.ticket_no}: earlier response by ${b.by} added to the history`); });
     } else if (b.action === 'watchers') {
       if (!canWatch(me, t)) throw new ApiError(403, 'The watchers can be changed by the requester while the ticket is open');
       const bad = validateWatchers(b.watchers); if (bad) throw new ApiError(400, bad);
