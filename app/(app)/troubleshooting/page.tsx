@@ -121,7 +121,7 @@ function NewQuery({ onClose, onDone }: { onClose: () => void; onDone: () => void
 
 function TicketModal({ id, reviewer, onClose, onChanged }: { id: string; reviewer: boolean; onClose: () => void; onChanged: () => Promise<any> | void }) {
   const { me } = useApp(); const toast = useToast(); const admin = isAdmin(me); const canReview = admin || reviewer; const { ask } = useProfile();
-  const [d, setD] = useState<{ ticket: Detail; events: { at: string; by_name: string; action: string; note: string | null }[]; people: Person[] } | null>(null); const [busy, setBusy] = useState(false); const [del, setDel] = useState(false);
+  const [d, setD] = useState<{ ticket: Detail; events: { at: string; by_name: string; action: string; note: string | null; body?: string | null; image_id?: string | null }[]; people: Person[] } | null>(null); const [busy, setBusy] = useState(false); const [del, setDel] = useState(false);
   const [assignee, setAssignee] = useState(''); const [handNote, setHandNote] = useState(''); const [text, setText] = useState(''); const [img, setImg] = useState<string | null>(null); const [note, setNote] = useState(''); const [watch, setWatch] = useState('');
   const refresh = useCallback(async () => { const r = await api<any>(`/api/tickets/${id}`); setD(r); const t: Detail = r.ticket; setAssignee(''); setHandNote(''); setText(t.status === 'Answered' ? t.draft_answer ?? '' : ''); setImg(t.status === 'Answered' ? t.draft_image_id ?? null : null); setNote(''); setWatch((t.watchers ?? []).join(', ')); }, [id]);
   useEffect(() => { refresh().catch((e) => { toast(e.message, 'err'); onClose(); }); }, [refresh]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -138,6 +138,15 @@ function TicketModal({ id, reviewer, onClose, onChanged }: { id: string; reviewe
         <p className="mt-1 text-xs text-slate-500">{validateWatchers(watch) ?? 'Watchers follow this ticket by e-mail until it is closed.'}</p></>
         : <p className="text-sm">{t.watchers!.join(', ')}</p>}</div>}
     <div className="mt-3 rounded-lg bg-slate-50 p-3"><p className="label">Description</p><p className="whitespace-pre-wrap text-sm">{t.problem}</p><Img id={t.image_id} /></div>
+
+    {(() => {   /* Every response after the description, in order: solutions (with their pictures), hand-overs, returns and the requester's reopen reasons */
+      const shown = (e: { action: string; note: string | null; body?: string | null }) => !!e.body || (!!e.note && (e.action === 'Reopened' || e.action.startsWith('Handed over') || e.action === 'Returned to the engineer'));
+      const lastSol = t.status === 'Resolved' ? d.events.map((e, i) => (e.action === 'Solution sent to the requester' && e.body ? i : -1)).filter((i) => i >= 0).pop() : undefined;   /* the latest one is the Final solution block below */
+      const lastDraft = t.status === 'Answered' ? d.events.map((e, i) => (e.action === 'Final solution sent for review' && e.body ? i : -1)).filter((i) => i >= 0).pop() : undefined;   /* shown in the review box below */
+      const items = d.events.filter((e, i) => shown(e) && i !== lastSol && i !== lastDraft); if (!items.length) return null;
+      return <div className="mt-3 space-y-2"><p className="label">Responses ({items.length + (lastSol !== undefined ? 1 : 0)})</p>{items.map((e, i) => { const sol = !!e.body; const back = e.action === 'Reopened'; return <div key={i} className={`rounded-lg border p-3 ${sol ? 'border-emerald-200 bg-emerald-50/60' : back ? 'border-amber-200 bg-amber-50/60' : 'border-slate-200 bg-white'}`}>
+        <p className="mb-1 text-xs text-slate-600"><b>{e.action}</b> · {e.by_name} · {fmtDateTime(new Date(e.at))}</p><p className="whitespace-pre-wrap text-sm">{e.body ?? e.note}</p><Img id={e.image_id} />{sol && e.note && <p className="mt-1 whitespace-pre-wrap text-sm text-slate-600">{e.note}</p>}</div>; })}</div>;
+    })()}
 
     {t.status === 'Resolved' && <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3"><p className="label">Final solution</p><p className="mb-1 text-xs text-slate-600">{t.final_by && <>Resolved by: <b>{t.final_by}</b></>}{t.resolved_by && <> · Reviewed by: <b>{t.resolved_by}</b></>}</p><p className="whitespace-pre-wrap text-sm">{t.final_answer}</p><Img id={t.final_image_id} />
       {canReopen(u, lite) && <div className="mt-3 border-t border-emerald-200 pt-3"><Field label={t.requester_id === me.id ? 'The problem is not solved? Tell us why' : 'Reopen this ticket? Write the reason'}><textarea rows={2} className="input" value={note} onChange={(e) => setNote(e.target.value)} /></Field><button className="btn-secondary btn-sm mt-2" disabled={busy || note.trim().length < 3} onClick={() => ask() && run({ action: 'reopen', note }, 'Ticket reopened')}>Reopen</button></div>}</div>}
@@ -163,7 +172,7 @@ function TicketModal({ id, reviewer, onClose, onChanged }: { id: string; reviewe
       <div className="mt-3 flex flex-wrap gap-2"><button className="btn-primary" disabled={busy || text.trim().length < 3} onClick={() => run({ action: 'answer', text, image_id: img }, 'Final solution sent for review', true)}>Send for review</button>
         {admin && <button className="btn-secondary" disabled={busy || text.trim().length < 3} onClick={() => run({ action: 'resolve', text, image_id: img }, 'Solution sent to the requester by e-mail', true)}>Send to {t.requester_name} now</button>}</div></div>}
 
-    <div className="mt-4"><p className="label">History</p><ol className="space-y-1.5 border-l-2 border-slate-200 pl-3 text-sm">{d.events.map((e, i) => <li key={i}><span className="font-medium">{e.action}</span> <span className="text-slate-500">· {e.by_name} · {fmtDateTime(new Date(e.at))}</span>{e.note && <p className="whitespace-pre-wrap text-slate-600">{e.note}</p>}</li>)}</ol></div>
+    <div className="mt-4"><p className="label">History</p><ol className="space-y-1.5 border-l-2 border-slate-200 pl-3 text-sm">{d.events.map((e, i) => <li key={i}><span className="font-medium">{e.action}</span> <span className="text-slate-500">· {e.by_name} · {fmtDateTime(new Date(e.at))}</span>{e.note && !e.body && e.action !== 'Reopened' && !e.action.startsWith('Handed over') && e.action !== 'Returned to the engineer' && <p className="whitespace-pre-wrap text-slate-600">{e.note}</p>}</li>)}</ol></div>
     <Confirm open={del} title="Delete ticket" message={`Delete ${ticketNo(t.ticket_no)} and its images?`} confirmLabel="Delete" danger onClose={() => setDel(false)} onConfirm={async () => { setDel(false); try { await api(`/api/tickets/${id}`, { method: 'DELETE' }); toast('Ticket deleted'); onChanged(); onClose(); } catch (e: any) { toast(e.message, 'err'); } }} />
   </Modal>);
 }
