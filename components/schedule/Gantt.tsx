@@ -15,6 +15,8 @@ export function Gantt({ groups, ppd, today, canEdit, onEdit, onRemove }: { group
   const rng = useMemo(() => { const r = rangeOf(all); const lo = r ? (today < r.min ? today : r.min) : addDays(today, -15); const hi = r ? (today > r.max ? today : r.max) : addDays(today, 90); return { min: addDays(lo, -7), max: addDays(hi, 21) }; }, [all, today]);
   const width = (dayNum(rng.max) - dayNum(rng.min) + 1) * ppd; const months = useMemo(() => monthTicks(rng.min, rng.max, ppd), [rng, ppd]);
   const toggle = (k: string) => setShut((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
+  const shutBuildings = () => setShut(new Set(groups.map((g) => 'b' + g.content.id)));
+  const shutStages = () => setShut(new Set(groups.flatMap((g) => g.stages.map((st) => 'b' + g.content.id + '|' + st.stage))));
   const todayLeft = (dayNum(today) - dayNum(rng.min)) * ppd + ppd / 2;
   const Bars = ({ a }: { a: Act }) => { const p = barBox(a.planned_start, a.planned_end, rng.min, ppd), r = barBox(a.actual_start, a.actual_end ?? (a.actual_start ? today : null), rng.min, ppd); const late = delayDays(a, today) > 0;
     return <div className="relative h-full" style={{ width }}>
@@ -22,7 +24,12 @@ export function Gantt({ groups, ppd, today, canEdit, onEdit, onRemove }: { group
       {r && <div className={`absolute rounded-sm border ${late ? 'border-red-700 bg-red-500' : 'border-emerald-700 bg-emerald-500'} ${a.actual_end ? '' : 'opacity-80'}`} style={{ left: r.left, width: r.width, top: 22, height: 11 }} title={`Actual ${fmt(a.actual_start)} to ${a.actual_end ? fmt(a.actual_end) : 'in progress'}`} />}
     </div>; };
   if (!groups.length) return null;
-  return (<div className="card overflow-auto" style={{ maxHeight: '70vh' }} role="region" aria-label="Time schedule chart" tabIndex={0}>
+  return (<div>
+    <div className="mb-2 flex flex-wrap gap-2 text-sm" role="group" aria-label="Collapse or expand">
+      <button className="btn-secondary btn-sm" onClick={shutBuildings}>Collapse all</button>
+      <button className="btn-secondary btn-sm" onClick={shutStages}>Collapse stages</button>
+      <button className="btn-secondary btn-sm" onClick={() => setShut(new Set())}>Expand all</button></div>
+  <div className="card overflow-auto" style={{ maxHeight: '70vh' }} role="region" aria-label="Time schedule chart" tabIndex={0}>
     <div className="relative" style={{ width: LEFT + width }}>
       {/* month header */}
       <div className="sticky top-0 z-30 flex border-b border-slate-300 bg-slate-100" style={{ height: HEAD }}>
@@ -58,5 +65,5 @@ export function Gantt({ groups, ppd, today, canEdit, onEdit, onRemove }: { group
                   <div className="shrink-0" style={{ width }}><Bars a={a} /></div></div>; })}
             </div>; })}
         </div>; })}
-    </div></div>);
+    </div></div></div>);
 }
