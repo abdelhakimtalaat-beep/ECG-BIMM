@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Clock, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui';
-import { SSTATUS_TONE, addDays, barBox, dayNum, dayTicks, delayDays, durationDays, monthTicks, overrunDays, percentDone, rangeOf, spanKey, spanMap, statusOf, type Act, type Group, type Span } from '@/lib/schedule';
+import { SSTATUS_TONE, addDays, barBox, dayNum, dayTicks, delayDays, durationDays, monthTicks, overrunDays, percentDone, rangeOf, spanKey, spanMap, statusOf, type Act, type Group, type Span, type Sub } from '@/lib/schedule';
 
 const LEFT = 420; const ROW = 40; const DAYPPD = 16;   /* from this many pixels per day the header shows every day */
 export interface SpanScope { content_id: string | null; stage: string | null; label: string }
@@ -10,7 +10,7 @@ const fmt = (d: string | null) => { if (!d) return '–'; const [y, m, dd] = d.s
 export const ZOOMS: Record<string, number> = { Quarter: 1.5, Month: 4, Week: 10, Day: 26 };
 
 /** Gantt chart: building > stage > activity. Light blue = planned, green = actual (red when it ran past the planned finish). */
-export function Gantt({ groups, spans, projectName, ppd, today, canEdit, onEdit, onSpan, onRemove }: { groups: Group[]; spans: Span[]; projectName: string; ppd: number; today: string; canEdit: boolean; onEdit: (a: Act) => void; onSpan: (s: SpanScope) => void; onRemove: (content_id: string, stage: string | null, label: string) => void }) {
+export function Gantt({ groups, spans, projectName, ppd, today, canEdit, onEdit, onEditSub, onSpan, onRemove }: { groups: Group[]; spans: Span[]; projectName: string; ppd: number; today: string; canEdit: boolean; onEdit: (a: Act) => void; onEditSub: (a: Act, s: Sub) => void; onSpan: (s: SpanScope) => void; onRemove: (content_id: string, stage: string | null, label: string) => void }) {
   const sm = useMemo(() => spanMap(spans), [spans]); const dayMode = ppd >= DAYPPD; const HEAD = dayMode ? 48 : 30;
   const [shut, setShut] = useState<Set<string>>(new Set());
   const all = useMemo(() => groups.flatMap((g) => g.acts), [groups]);
@@ -27,10 +27,10 @@ export function Gantt({ groups, spans, projectName, ppd, today, canEdit, onEdit,
     if (!canEdit && !sp) return null;
     return <button type="button" disabled={!canEdit} className={`flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] ${over ? 'border-red-300 bg-red-50 text-red-700' : sp ? 'border-brand-200 bg-white text-brand-800' : 'border-dashed border-slate-300 text-slate-500 hover:bg-white'} disabled:cursor-default`} title={tip} aria-label={`${sc.label}: ${tip}`} onClick={() => onSpan(sc)}><Clock size={11} />{txt}{over > 0 && <b>+{over}</b>}</button>; };
   const spanBar = (sp: Span | undefined, top: number, h: number) => { if (!sp) return null; const b = barBox(sp.planned_start, sp.planned_end, rng.min, ppd); return b ? <div className="absolute rounded-sm border-2 border-brand-700 bg-brand-100/40" style={{ left: b.left, width: b.width, top, height: h }} title={`Planned duration ${fmt(sp.planned_start)} to ${fmt(sp.planned_end)} (${durationDays(sp.planned_start, sp.planned_end)} days)`} /> : null; };
-  const Bars = ({ a }: { a: Act }) => { const p = barBox(a.planned_start, a.planned_end, rng.min, ppd), r = barBox(a.actual_start, a.actual_end ?? (a.actual_start ? today : null), rng.min, ppd); const late = delayDays(a, today) > 0;
+  const Bars = ({ a, small }: { a: Pick<Act, 'planned_start' | 'planned_end' | 'actual_start' | 'actual_end'>; small?: boolean }) => { const p = barBox(a.planned_start, a.planned_end, rng.min, ppd), r = barBox(a.actual_start, a.actual_end ?? (a.actual_start ? today : null), rng.min, ppd); const late = delayDays(a, today) > 0;
     return <div className="relative h-full" style={{ width }}>
-      {p && <div className="absolute rounded-sm border border-sky-500 bg-sky-300" style={{ left: p.left, width: p.width, top: 6, height: 11 }} title={`Planned ${fmt(a.planned_start)} to ${fmt(a.planned_end)}`} />}
-      {r && <div className={`absolute rounded-sm border ${late ? 'border-red-700 bg-red-500' : 'border-emerald-700 bg-emerald-500'} ${a.actual_end ? '' : 'opacity-80'}`} style={{ left: r.left, width: r.width, top: 22, height: 11 }} title={`Actual ${fmt(a.actual_start)} to ${a.actual_end ? fmt(a.actual_end) : 'in progress'}`} />}
+      {p && <div className="absolute rounded-sm border border-sky-500 bg-sky-300" style={{ left: p.left, width: p.width, top: small ? 4 : 6, height: small ? 9 : 11 }} title={`Planned ${fmt(a.planned_start)} to ${fmt(a.planned_end)}`} />}
+      {r && <div className={`absolute rounded-sm border ${late ? 'border-red-700 bg-red-500' : 'border-emerald-700 bg-emerald-500'} ${a.actual_end ? '' : 'opacity-80'}`} style={{ left: r.left, width: r.width, top: small ? 16 : 22, height: small ? 9 : 11 }} title={`Actual ${fmt(a.actual_start)} to ${a.actual_end ? fmt(a.actual_end) : 'in progress'}`} />}
     </div>; };
   if (!groups.length) return null;
   return (<div>
@@ -71,13 +71,21 @@ export function Gantt({ groups, spans, projectName, ppd, today, canEdit, onEdit,
                   {canEdit && <button className="btn-ghost btn-sm" aria-label={`Remove all ${s.stage} activities of ${g.content.name}`} onClick={() => onRemove(g.content.id, s.stage, `${g.content.name} / ${s.stage}`)}><Trash2 size={12} /></button>}</div>
                 <div className="relative shrink-0" style={{ width }}>{spanBar(sm.get(spanKey(g.content.id, s.stage)), 4, 20)}{ssp && <div className="absolute rounded-sm bg-slate-400/70" style={{ left: ssp.left, width: ssp.width, top: 11, height: 5 }} />}</div></div>
               {sopen && s.acts.map((a) => { const st = statusOf(a, today); const dd = delayDays(a, today);
-                return <div key={a.id} className={`flex border-b border-slate-100 ${canEdit ? 'cursor-pointer hover:bg-sky-50/60' : ''}`} style={{ height: ROW }} onClick={canEdit ? () => onEdit(a) : undefined} role={canEdit ? 'button' : undefined} tabIndex={canEdit ? 0 : undefined} onKeyDown={canEdit ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onEdit(a); } } : undefined} aria-label={canEdit ? `Edit ${a.activity}` : undefined}>
+                return <div key={a.id}><div className={`flex border-b border-slate-100 ${canEdit ? 'cursor-pointer hover:bg-sky-50/60' : ''}`} style={{ height: ROW }} onClick={canEdit ? () => onEdit(a) : undefined} role={canEdit ? 'button' : undefined} tabIndex={canEdit ? 0 : undefined} onKeyDown={canEdit ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onEdit(a); } } : undefined} aria-label={canEdit ? `Edit ${a.activity}` : undefined}>
                   <div className="sticky left-0 z-10 flex shrink-0 items-center border-r border-slate-200 bg-white text-xs" style={{ width: LEFT }}>
-                    <span className="w-[190px] pl-10 pr-1 leading-tight" title={`${a.activity}${a.disciplines?.length ? ' · ' + a.disciplines.join(', ') : ''}`}><span className="block truncate text-[13px] text-slate-800">{a.activity}{a.is_custom && <span className="ml-1 text-[10px] text-slate-400">custom</span>}</span>{!!a.disciplines?.length && <span className="block truncate text-[10px] text-sky-700">{a.disciplines.join(' · ')}</span>}</span>
+                    <span className="w-[190px] truncate pl-10 pr-1 text-[13px] text-slate-800" title={a.activity}>{a.activity}{a.is_custom && <span className="ml-1 text-[10px] text-slate-400">custom</span>}{!!a.subs?.length && <span className="ml-1 text-[10px] text-sky-700">{a.subs.length} disc.</span>}</span>
                     <span className="w-[100px] px-1 leading-tight text-slate-600">{fmt(a.planned_start)}<br />{fmt(a.planned_end)}</span>
                     <span className="w-[100px] px-1 leading-tight text-slate-600">{fmt(a.actual_start)}<br />{a.actual_end ? fmt(a.actual_end) : a.actual_start ? 'in progress' : '–'}</span>
                     <span className="flex flex-col gap-0.5 px-1"><Badge tone={SSTATUS_TONE[st]}>{st}</Badge>{dd > 0 && <span className="text-[10px] font-semibold text-red-600">{dd} d late</span>}</span></div>
-                  <div className="shrink-0" style={{ width }}><Bars a={a} /></div></div>; })}
+                  <div className="shrink-0" style={{ width }}><Bars a={a} /></div></div>
+                  {a.subs?.map((x) => { const sst = statusOf(x, today); const sd = delayDays(x, today);
+                    return <div key={x.id} className={`flex border-b border-slate-100 bg-sky-50/30 ${canEdit ? 'cursor-pointer hover:bg-sky-50' : ''}`} style={{ height: 30 }} onClick={canEdit ? () => onEditSub(a, x) : undefined} role={canEdit ? 'button' : undefined} tabIndex={canEdit ? 0 : undefined} onKeyDown={canEdit ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onEditSub(a, x); } } : undefined} aria-label={canEdit ? `Edit ${x.discipline} of ${a.activity}` : undefined}>
+                      <div className="sticky left-0 z-10 flex shrink-0 items-center border-r border-slate-200 bg-sky-50 text-xs" style={{ width: LEFT }}>
+                        <span className="w-[190px] truncate pl-16 pr-1 text-[12px] text-sky-900" title={x.discipline}>↳ {x.discipline}</span>
+                        <span className="w-[100px] px-1 leading-tight text-slate-600">{fmt(x.planned_start)}<br />{fmt(x.planned_end)}</span>
+                        <span className="w-[100px] px-1 leading-tight text-slate-600">{fmt(x.actual_start)}<br />{x.actual_end ? fmt(x.actual_end) : x.actual_start ? 'in progress' : '–'}</span>
+                        <span className="flex flex-col gap-0.5 px-1"><Badge tone={SSTATUS_TONE[sst]}>{sst}</Badge>{sd > 0 && <span className="text-[10px] font-semibold text-red-600">{sd} d late</span>}</span></div>
+                      <div className="shrink-0" style={{ width }}><Bars a={x} small /></div></div>; })}</div>; })}
             </div>; })}
         </div>; })}
     </div></div></div>);

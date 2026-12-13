@@ -3,7 +3,8 @@ export const SCHEDULE_ACTIVITIES = ['Squad check', 'DC Review', 'TRC Review', 'B
 export const SCHEDULE_STAGE_ORDER = ['Concept Design', 'Schematic Design', 'Design Development', 'Tender Documents', 'Permits', 'IFC', 'Shop Drawings', 'As-Built'];
 export const MAX_ACTIVITY_NAME = 120; export const MAX_NEW_AT_ONCE = 400;
 
-export interface Act { id: string; content_id: string; stage: string; activity: string; is_custom: boolean; planned_start: string | null; planned_end: string | null; actual_start: string | null; actual_end: string | null; note: string | null; disciplines?: string[]; position?: number }
+export interface Sub { id: string; schedule_id: string; discipline: string; planned_start: string | null; planned_end: string | null; actual_start: string | null; actual_end: string | null; note: string | null }
+export interface Act { id: string; content_id: string; stage: string; activity: string; is_custom: boolean; planned_start: string | null; planned_end: string | null; actual_start: string | null; actual_end: string | null; note: string | null; subs?: Sub[]; position?: number }
 export const SCHEDULE_DISCIPLINES = ['Architecture', 'Structure', 'Mechanical', 'Electrical', 'Plumbing & Fire Fighting', 'Civil & Infrastructure', 'Landscape', 'Interior Design'] as const;
 export const MAX_DISCIPLINES = 12;
 /** A clean, de-duplicated discipline list (usual names keep their spelling). */
@@ -131,7 +132,7 @@ export function stagesFor(projectStages: string[] | null | undefined): { stages:
 
 /* ------------------------------------------------------------ export (image / PDF) */
 export type ExportLevel = 'buildings' | 'stages' | 'activities';
-export interface FlatRow { kind: 'project' | 'building' | 'stage' | 'activity'; label: string; planned_start: string | null; planned_end: string | null; actual_start: string | null; actual_end: string | null; pct: number; status: string; late: number; custom?: boolean }
+export interface FlatRow { kind: 'project' | 'building' | 'stage' | 'activity' | 'sub'; label: string; planned_start: string | null; planned_end: string | null; actual_start: string | null; actual_end: string | null; pct: number; status: string; late: number; custom?: boolean }
 /** The rows of an exported chart: only the chosen buildings and stages, down to the chosen level. A building or stage row summarises its activities (earliest start, latest finish). */
 export function flatRows(groups: Group[], o: { level: ExportLevel; content_ids?: string[]; stages?: string[]; today: string; spans?: Span[]; project?: string }): FlatRow[] {
   const out: FlatRow[] = []; const span = (acts: Act[]): Omit<FlatRow, 'kind' | 'label'> => {
@@ -152,7 +153,10 @@ export function flatRows(groups: Group[], o: { level: ExportLevel; content_ids?:
     for (const s of stages) {
       out.push({ kind: 'stage', label: s.stage, ...withSpan(span(s.acts), sm.get(spanKey(g.content.id, s.stage))) });
       if (o.level === 'stages') continue;
-      for (const a of s.acts) out.push({ kind: 'activity', label: a.activity + (a.disciplines?.length ? ` (${a.disciplines.join(', ')})` : ''), planned_start: a.planned_start, planned_end: a.planned_end, actual_start: a.actual_start, actual_end: a.actual_end, pct: a.actual_end ? 100 : 0, status: statusOf(a, o.today), late: delayDays(a, o.today) > 0 ? 1 : 0, custom: a.is_custom });
+      for (const a of s.acts) {
+        out.push({ kind: 'activity', label: a.activity, planned_start: a.planned_start, planned_end: a.planned_end, actual_start: a.actual_start, actual_end: a.actual_end, pct: a.actual_end ? 100 : 0, status: statusOf(a, o.today), late: delayDays(a, o.today) > 0 ? 1 : 0, custom: a.is_custom });
+        for (const x of a.subs ?? []) out.push({ kind: 'sub', label: x.discipline, planned_start: x.planned_start, planned_end: x.planned_end, actual_start: x.actual_start, actual_end: x.actual_end, pct: x.actual_end ? 100 : 0, status: statusOf(x, o.today), late: delayDays(x, o.today) > 0 ? 1 : 0 });
+      }
     }
   }
   return out;

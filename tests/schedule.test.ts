@@ -67,10 +67,11 @@ test('day ticks: one per day, Friday and Saturday flagged', () => {
   const t = dayTicks('2026-03-05', '2026-03-09', 20); assert.equal(t.length, 5); assert.deepEqual(t.map((x) => x.label), ['5', '6', '7', '8', '9']); assert.deepEqual(t.map((x) => x.weekend), [false, true, true, false, false]); assert.equal(t[2].left, 40);
 });
 test('export rows: project row and set durations replace summed dates', () => {
-  const acts: Act[] = [A({ id: '1', content_id: 'b1', stage: 'IFC', activity: 'Squad check', planned_start: '2026-03-01', planned_end: '2026-03-10', disciplines: ['Architecture', 'Structure'] }), A({ id: '2', content_id: 'b1', stage: 'IFC', activity: 'BIM Review', planned_start: '2026-03-11', planned_end: '2026-03-20' })];
+  const acts: Act[] = [A({ id: '1', content_id: 'b1', stage: 'IFC', activity: 'Squad check', planned_start: '2026-03-01', planned_end: '2026-03-10', subs: [{ id: 's1', schedule_id: '1', discipline: 'Architecture', planned_start: '2026-03-01', planned_end: '2026-03-05', actual_start: null, actual_end: null, note: null }, { id: 's2', schedule_id: '1', discipline: 'Structure', planned_start: '2026-03-06', planned_end: '2026-03-10', actual_start: '2026-03-06', actual_end: '2026-03-09', note: null }] }), A({ id: '2', content_id: 'b1', stage: 'IFC', activity: 'BIM Review', planned_start: '2026-03-11', planned_end: '2026-03-20' })];
   const g = groupRows(acts, [{ id: 'b1', name: 'Block A', kind: 'Building' }]);
   const spans = [{ content_id: null, stage: null, planned_start: '2026-02-01', planned_end: '2026-04-30' }, { content_id: 'b1', stage: 'IFC', planned_start: '2026-03-01', planned_end: '2026-03-31' }];
-  const r = flatRows(g, { level: 'activities', today: '2026-03-15', spans, project: 'Tower' }); assert.deepEqual(r.map((x) => x.kind), ['project', 'building', 'stage', 'activity', 'activity']);
-  assert.equal(r[0].planned_start, '2026-02-01'); assert.match(r[0].status, /89 d/); assert.equal(r[1].planned_end, '2026-03-20'); assert.equal(r[2].planned_end, '2026-03-31'); assert.match(r[2].status, /31 d/); assert.equal(r[3].label, 'Squad check (Architecture, Structure)');
+  const r = flatRows(g, { level: 'activities', today: '2026-03-15', spans, project: 'Tower' }); assert.deepEqual(r.map((x) => x.kind), ['project', 'building', 'stage', 'activity', 'sub', 'sub', 'activity']);
+  assert.equal(r[0].planned_start, '2026-02-01'); assert.match(r[0].status, /89 d/); assert.equal(r[1].planned_end, '2026-03-20'); assert.equal(r[2].planned_end, '2026-03-31'); assert.match(r[2].status, /31 d/); assert.equal(r[3].label, 'Squad check'); assert.equal(r[4].label, 'Architecture'); assert.equal(r[4].status, 'Starting late'); assert.equal(r[5].status, 'Completed');
+  assert.equal(flatRows(g, { level: 'stages', today: '2026-03-15' }).some((x) => x.kind === 'sub'), false);
   assert.equal(flatRows(g, { level: 'buildings', today: '2026-03-15', content_ids: [], project: 'Tower' }).length, 0);
 });

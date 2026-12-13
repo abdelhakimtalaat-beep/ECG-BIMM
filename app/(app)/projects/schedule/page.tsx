@@ -4,10 +4,10 @@ import { ArrowLeft, CalendarRange, Download, Image, Plus, Search } from 'lucide-
 import { useApp } from '@/components/store';
 import { Confirm, Empty, Field, PageHeader, Spinner, StatusBadge, useToast } from '@/components/ui';
 import { Gantt, ZOOMS, type SpanScope } from '@/components/schedule/Gantt';
-import { AddActivities, EditActivity, ExportDialog, SpanDialog } from '@/components/schedule/Dialogs';
+import { AddActivities, EditActivity, EditSub, ExportDialog, SpanDialog } from '@/components/schedule/Dialogs';
 import { api, fmtDate, guardDownload, saveBlob, todayLocal } from '@/lib/client';
 import { managerNames } from '@/lib/projectSort';
-import { delayDays, groupRows, percentDone, rangeOf, statusOf, type Act, type Content, type Span } from '@/lib/schedule';
+import { delayDays, groupRows, percentDone, rangeOf, statusOf, type Act, type Content, type Span, type Sub } from '@/lib/schedule';
 
 interface Summary { project_id: string; activities: number; done: number; late: number; buildings: number; first_start: string | null; last_end: string | null }
 interface Detail { project: { id: string; name: string; project_no: string | null }; stages: string[]; stages_from_scope: boolean; contents: Content[]; activities: Act[]; spans: Span[]; can_edit: boolean }
@@ -41,7 +41,7 @@ export default function SchedulePage() {
 }
 
 function ProjectSchedule({ projectId, onBack }: { projectId: string; onBack: () => void }) {
-  const toast = useToast(); const [d, setD] = useState<Detail | null>(null); const [zoom, setZoom] = useState('Month'); const [add, setAdd] = useState(false); const [edit, setEdit] = useState<Act | null>(null); const [exp, setExp] = useState(false); const [sp, setSp] = useState<SpanScope | null>(null); const [rm, setRm] = useState<{ cid: string; stage: string | null; label: string } | null>(null); const today = todayLocal();
+  const toast = useToast(); const [d, setD] = useState<Detail | null>(null); const [zoom, setZoom] = useState('Month'); const [add, setAdd] = useState(false); const [edit, setEdit] = useState<Act | null>(null); const [exp, setExp] = useState(false); const [sp, setSp] = useState<SpanScope | null>(null); const [editSub, setEditSub] = useState<{ act: Act; sub: Sub } | null>(null); const [rm, setRm] = useState<{ cid: string; stage: string | null; label: string } | null>(null); const today = todayLocal();
   const load = useCallback(async () => { const r = await api<Detail>(`/api/projects/${projectId}/schedule`); setD(r); }, [projectId]);
   useEffect(() => { load().catch((e) => { toast(e.message, 'err'); onBack(); }); }, [load]);   // eslint-disable-line react-hooks/exhaustive-deps
   const groups = useMemo(() => (d ? groupRows(d.activities, d.contents) : []), [d]);
@@ -49,7 +49,7 @@ function ProjectSchedule({ projectId, onBack }: { projectId: string; onBack: () 
   const rng = rangeOf(d.activities); const late = d.activities.filter((a) => delayDays(a, today) > 0).length; const done = percentDone(d.activities);
   const nameOf = (id: string) => d.contents.find((c) => c.id === id)?.name ?? '';
   const exportCsv = () => { try { guardDownload(); const esc = (v: unknown) => { const s = String(v ?? ''); return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-    const rows = [['Building', 'Stage', 'Activity', 'Disciplines', 'Planned start', 'Planned finish', 'Actual start', 'Actual finish', 'Status', 'Days late', 'Note'], ...groups.flatMap((g) => g.stages.flatMap((s) => s.acts.map((a) => [g.content.name, a.stage, a.activity, (a.disciplines ?? []).join('; '), a.planned_start, a.planned_end, a.actual_start, a.actual_end, statusOf(a, today), delayDays(a, today) || '', a.note])))];
+    const rows = [['Building', 'Stage', 'Activity', 'Discipline', 'Planned start', 'Planned finish', 'Actual start', 'Actual finish', 'Status', 'Days late', 'Note'], ...groups.flatMap((g) => g.stages.flatMap((s) => s.acts.flatMap((a) => [[g.content.name, a.stage, a.activity, '', a.planned_start, a.planned_end, a.actual_start, a.actual_end, statusOf(a, today), delayDays(a, today) || '', a.note], ...(a.subs ?? []).map((x) => [g.content.name, a.stage, a.activity, x.discipline, x.planned_start, x.planned_end, x.actual_start, x.actual_end, statusOf(x, today), delayDays(x, today) || '', x.note])])))];
     saveBlob(new Blob(['﻿' + rows.map((r) => r.map(esc).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }), `time-schedule-${d.project.project_no ?? 'project'}-${today}.csv`); } catch (e: any) { toast(e.message, 'err'); } };
   return (<div className="space-y-3">
     <button className="btn-ghost btn-sm" onClick={onBack}><ArrowLeft size={14} />All projects</button>
@@ -61,10 +61,11 @@ function ProjectSchedule({ projectId, onBack }: { projectId: string; onBack: () 
       {d.activities.length > 0 && <div className="ml-auto flex gap-2"><button className="btn-secondary btn-sm" onClick={() => setExp(true)}><Image size={14} />Export image / PDF</button><button className="btn-secondary btn-sm" onClick={exportCsv}><Download size={14} />Export CSV</button></div>}</div>
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600" aria-label="Legend"><span className="flex items-center gap-1.5"><span className="h-2.5 w-6 rounded-sm border border-sky-500 bg-sky-300" />Planned</span><span className="flex items-center gap-1.5"><span className="h-2.5 w-6 rounded-sm border border-emerald-700 bg-emerald-500" />Actual</span><span className="flex items-center gap-1.5"><span className="h-2.5 w-6 rounded-sm border border-red-700 bg-red-500" />Actual, past the planned finish</span><span className="flex items-center gap-1.5"><span className="h-3 w-px bg-red-500" />Today</span></div>
     {!d.activities.length ? <Empty title="No activities yet" hint={d.can_edit ? 'Use “Add activities”: choose the buildings, the stages of the project scope and the activities (Squad check, DC Review, TRC Review, BIM Review, Client Submission or your own).' : 'The BIM Manager has not built the schedule of this project yet.'} action={d.can_edit ? <button className="btn-primary" onClick={() => setAdd(true)}><CalendarRange size={15} />Add activities</button> : undefined} /> :
-      <Gantt groups={groups} spans={d.spans ?? []} projectName={d.project.name} ppd={ZOOMS[zoom]} today={today} canEdit={d.can_edit} onEdit={setEdit} onSpan={setSp} onRemove={(cid, stage, label) => setRm({ cid, stage, label })} />}
+      <Gantt groups={groups} spans={d.spans ?? []} projectName={d.project.name} ppd={ZOOMS[zoom]} today={today} canEdit={d.can_edit} onEdit={setEdit} onEditSub={(act, sub) => setEditSub({ act, sub })} onSpan={setSp} onRemove={(cid, stage, label) => setRm({ cid, stage, label })} />}
     {exp && <ExportDialog groups={groups} spans={d.spans ?? []} projectName={`${d.project.project_no ? d.project.project_no + ' · ' : ''}${d.project.name}`} today={today} onClose={() => setExp(false)} />}
     {sp && <SpanDialog key={`${sp.content_id}|${sp.stage}`} projectId={projectId} scope={sp} current={(d.spans ?? []).find((x) => x.content_id === sp.content_id && x.stage === sp.stage)} onClose={() => setSp(null)} onDone={load} />}
     {add && <AddActivities projectId={projectId} contents={d.contents} stages={d.stages} fromScope={d.stages_from_scope} existing={d.activities} onClose={() => setAdd(false)} onDone={load} />}
+    {editSub && <EditSub key={editSub.sub.id} projectId={projectId} act={editSub.act} sub={editSub.sub} building={nameOf(editSub.act.content_id)} onClose={() => setEditSub(null)} onDone={load} />}
     {edit && <EditActivity key={edit.id} projectId={projectId} act={edit} building={nameOf(edit.content_id)} onClose={() => setEdit(null)} onDone={load} />}
     <Confirm open={!!rm} title="Remove activities" message={`Remove all activities of ${rm?.label ?? ''} from the schedule, with their dates?`} confirmLabel="Remove" danger onClose={() => setRm(null)} onConfirm={async () => { const x = rm!; setRm(null); try { await api(`/api/projects/${projectId}/schedule?content_id=${x.cid}${x.stage ? `&stage=${encodeURIComponent(x.stage)}` : ''}`, { method: 'DELETE' }); toast('Removed'); await load(); } catch (e: any) { toast(e.message, 'err'); } }} />
   </div>);
