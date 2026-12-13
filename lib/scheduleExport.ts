@@ -2,7 +2,7 @@
 import { addDays, barBox, dayNum, monthTicks, rangeOf, type FlatRow } from './schedule.ts';
 
 const COL = { label: 300, planned: 150, actual: 150, status: 110 }; const LEFT = COL.label + COL.planned + COL.actual + COL.status;
-const RH: Record<FlatRow['kind'], number> = { building: 28, stage: 24, activity: 26 }; const TOP = 92; const HEAD = 28; const FONT = 'Arial, Helvetica, sans-serif';
+const RH: Record<FlatRow['kind'], number> = { project: 30, building: 28, stage: 24, activity: 26 }; const TOP = 92; const HEAD = 28; const FONT = 'Arial, Helvetica, sans-serif';
 const fmt = (d: string | null) => { if (!d) return '–'; const [y, m, dd] = d.split('-'); return `${dd}-${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m) - 1]}-${y.slice(2)}`; };
 const range2 = (a: string | null, b: string | null, open?: string) => (!a && !b ? '–' : `${fmt(a)}  →  ${b ? fmt(b) : open ?? '–'}`);
 
@@ -33,15 +33,15 @@ function draw(p: Plan, from: number, to: number, scale: number, pageNo?: string)
   /* rows */
   let y = y0 + HEAD; const todayX = LEFT + (dayNum(p.today) - dayNum(p.min)) * p.ppd + p.ppd / 2;
   for (const r of rows) {
-    const h = RH[r.kind]; c.fillStyle = r.kind === 'building' ? '#E8F0FB' : r.kind === 'stage' ? '#F1F5F9' : '#FFFFFF'; c.fillRect(0, y, p.width, h);
+    const h = RH[r.kind]; c.fillStyle = r.kind === 'project' ? '#D6E4F7' : r.kind === 'building' ? '#E8F0FB' : r.kind === 'stage' ? '#F1F5F9' : '#FFFFFF'; c.fillRect(0, y, p.width, h);
     c.strokeStyle = '#E2E8F0'; c.beginPath(); c.moveTo(0, y + h - .5); c.lineTo(p.width, y + h - .5); c.stroke();
-    const my = y + h / 2; c.fillStyle = r.kind === 'building' ? '#0B2545' : '#1E293B'; c.font = `${r.kind === 'activity' ? '' : 'bold '}${r.kind === 'activity' ? 12 : 13}px ${FONT}`;
-    const ind = r.kind === 'building' ? 8 : r.kind === 'stage' ? 22 : 38; let label = r.label + (r.custom ? ' (custom)' : ''); while (label.length > 3 && c.measureText(label).width > COL.label - ind - 6) label = label.slice(0, -2);
+    const my = y + h / 2; c.fillStyle = r.kind === 'project' || r.kind === 'building' ? '#0B2545' : '#1E293B'; c.font = `${r.kind === 'activity' ? '' : 'bold '}${r.kind === 'activity' ? 12 : 13}px ${FONT}`;
+    const ind = r.kind === 'project' || r.kind === 'building' ? 8 : r.kind === 'stage' ? 22 : 38; let label = r.label + (r.custom ? ' (custom)' : ''); while (label.length > 3 && c.measureText(label).width > COL.label - ind - 6) label = label.slice(0, -2);
     c.fillText(label === r.label + (r.custom ? ' (custom)' : '') ? label : label + '…', ind, my);
     c.font = `11px ${FONT}`; c.fillStyle = '#475569'; c.fillText(range2(r.planned_start, r.planned_end), COL.label + 8, my); c.fillText(range2(r.actual_start, r.actual_end, r.actual_start ? 'in progress' : undefined), COL.label + COL.planned + 8, my);
     c.fillStyle = r.late ? '#B91C1C' : '#475569'; c.fillText(r.kind === 'activity' ? `${r.status}${r.late && r.status !== 'Completed late' && r.status !== 'Delayed' ? '' : ''}` : r.status + (r.late ? `, ${r.late} late` : ''), COL.label + COL.planned + COL.actual + 8, my);
     const pb = barBox(r.planned_start, r.planned_end, p.min, p.ppd);
-    if (pb) { c.fillStyle = r.kind === 'building' ? '#0B4F8A' : r.kind === 'stage' ? '#64748B' : '#7DD3FC'; c.strokeStyle = '#0EA5E9'; const bh = r.kind === 'activity' ? 8 : 6; const by = y + (r.kind === 'activity' ? 4 : 5); c.fillRect(LEFT + pb.left, by, pb.width, bh); if (r.kind === 'activity') c.strokeRect(LEFT + pb.left + .5, by + .5, pb.width - 1, bh - 1); }
+    if (pb) { c.fillStyle = r.kind === 'project' || r.kind === 'building' ? '#0B4F8A' : r.kind === 'stage' ? '#64748B' : '#7DD3FC'; c.strokeStyle = '#0EA5E9'; const bh = r.kind === 'activity' ? 8 : 6; const by = y + (r.kind === 'activity' ? 4 : 5); c.fillRect(LEFT + pb.left, by, pb.width, bh); if (r.kind === 'activity') c.strokeRect(LEFT + pb.left + .5, by + .5, pb.width - 1, bh - 1); }
     const ab = barBox(r.actual_start, r.actual_end ?? (r.actual_start ? p.today : null), p.min, p.ppd);
     if (ab) { const over = !!r.late; c.fillStyle = over ? '#EF4444' : '#22C55E'; c.strokeStyle = over ? '#B91C1C' : '#15803D'; const by = y + (r.kind === 'activity' ? 14 : r.kind === 'building' ? 16 : 14); const bh = r.kind === 'activity' ? 8 : 6; c.fillRect(LEFT + ab.left, by, ab.width, bh); if (r.kind === 'activity') c.strokeRect(LEFT + ab.left + .5, by + .5, ab.width - 1, bh - 1); }
     y += h;
