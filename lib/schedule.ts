@@ -5,7 +5,7 @@ export const MAX_ACTIVITY_NAME = 120; export const MAX_NEW_AT_ONCE = 400;
 
 export interface Sub { id: string; schedule_id: string; discipline: string; planned_start: string | null; planned_end: string | null; actual_start: string | null; actual_end: string | null; note: string | null }
 export interface Act { id: string; content_id: string; stage: string; activity: string; is_custom: boolean; planned_start: string | null; planned_end: string | null; actual_start: string | null; actual_end: string | null; note: string | null; subs?: Sub[]; position?: number }
-export const SCHEDULE_DISCIPLINES = ['Architecture', 'Structure', 'Mechanical', 'Electrical', 'Plumbing & Fire Fighting', 'Civil & Infrastructure', 'Landscape', 'Interior Design'] as const;
+export const SCHEDULE_DISCIPLINES = ['Architecture', 'Interior Design', 'Structure', 'HVAC', 'Electrical', 'Telecommunication', 'Plumbing & Fire Fighting', 'Civil & Infrastructure', 'Landscape'] as const;
 export const MAX_DISCIPLINES = 12;
 /** A clean, de-duplicated discipline list (usual names keep their spelling). */
 export function cleanDisciplines(v: unknown): string[] {

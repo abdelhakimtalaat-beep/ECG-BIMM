@@ -49,7 +49,7 @@ test('export rows: level, building and stage choice, summaries', () => {
   assert.equal(one[3].status, 'Starting late'); assert.equal(flatRows(g, { level: 'buildings', content_ids: [], today }).length, 0);
 });
 
-import { cleanDisciplines, durationDays, finishFrom, spanError, overrunDays, dayTicks } from '../lib/schedule.ts';
+import { SCHEDULE_DISCIPLINES, cleanDisciplines, durationDays, finishFrom, spanError, overrunDays, dayTicks } from '../lib/schedule.ts';
 test('durations: inclusive days, finish from start and days, span rules', () => {
   assert.equal(durationDays('2026-03-01', '2026-03-10'), 10); assert.equal(durationDays('2026-03-01', '2026-03-01'), 1); assert.equal(durationDays(null, '2026-03-01'), null);
   assert.equal(finishFrom('2026-03-01', 10), '2026-03-10'); assert.equal(finishFrom('2026-02-27', 3), '2026-03-01'); assert.equal(finishFrom('2026-03-01', 0), '2026-03-01');
@@ -60,7 +60,7 @@ test('durations: inclusive days, finish from start and days, span rules', () => 
 test('disciplines: cleaned, de-duplicated, usual names keep their spelling; new activities carry them', () => {
   assert.deepEqual(cleanDisciplines(['architecture', ' Structure ', 'STRUCTURE', 'Fire  Safety', '', 5 as any]), ['Architecture', 'Structure', 'Fire Safety', '5']); assert.deepEqual(cleanDisciplines(null), []);
   assert.equal(cleanDisciplines(Array.from({ length: 30 }, (_, i) => 'D' + i)).length, 12);
-  const r = buildNew([], { content_ids: ['b1'], stages: ['IFC'], activities: ['Squad check'], custom: [], disciplines: ['mechanical', 'Electrical'] }); assert.deepEqual(r.rows[0].disciplines, ['Mechanical', 'Electrical']);
+  const r = buildNew([], { content_ids: ['b1'], stages: ['IFC'], activities: ['Squad check'], custom: [], disciplines: ['hvac', 'Electrical'] }); assert.deepEqual(r.rows[0].disciplines, ['HVAC', 'Electrical']);
   assert.deepEqual(buildNew([], { content_ids: ['b1'], stages: ['IFC'], activities: ['Squad check'], custom: [] }).rows[0].disciplines, []);
 });
 test('day ticks: one per day, Friday and Saturday flagged', () => {
@@ -74,4 +74,8 @@ test('export rows: project row and set durations replace summed dates', () => {
   assert.equal(r[0].planned_start, '2026-02-01'); assert.match(r[0].status, /89 d/); assert.equal(r[1].planned_end, '2026-03-20'); assert.equal(r[2].planned_end, '2026-03-31'); assert.match(r[2].status, /31 d/); assert.equal(r[3].label, 'Squad check'); assert.equal(r[4].label, 'Architecture'); assert.equal(r[4].status, 'Starting late'); assert.equal(r[5].status, 'Completed');
   assert.equal(flatRows(g, { level: 'stages', today: '2026-03-15' }).some((x) => x.kind === 'sub'), false);
   assert.equal(flatRows(g, { level: 'buildings', today: '2026-03-15', content_ids: [], project: 'Tower' }).length, 0);
+});
+
+test('discipline list: HVAC, Telecommunication after Electrical, Interior Design after Architecture', () => {
+  assert.deepEqual([...SCHEDULE_DISCIPLINES].slice(0, 6), ['Architecture', 'Interior Design', 'Structure', 'HVAC', 'Electrical', 'Telecommunication']);
 });
