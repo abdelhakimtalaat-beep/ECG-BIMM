@@ -20,6 +20,7 @@ export function Gantt({ groups, spans, projectName, ppd, today, canEdit, onEdit,
   const shutBuildings = () => setShut(new Set(groups.map((g) => 'b' + g.content.id)));
   const shutStages = () => setShut(new Set(groups.flatMap((g) => g.stages.map((st) => 'b' + g.content.id + '|' + st.stage))));
   const days = useMemo(() => (dayMode ? dayTicks(rng.min, rng.max, ppd) : []), [dayMode, rng, ppd]);
+  const shutActs = () => setShut(new Set(groups.flatMap((g) => g.acts.filter((a) => a.subs?.length).map((a) => 'a' + a.id))));
   const todayLeft = (dayNum(today) - dayNum(rng.min)) * ppd + ppd / 2;
   /* the duration button of a project / building / stage row, and the outlined bar of its duration */
   const durBtn = (sc: SpanScope, sp: Span | undefined, acts: Act[]) => { const n = sp ? durationDays(sp.planned_start, sp.planned_end) : null; const over = overrunDays(sp, acts);
@@ -37,6 +38,7 @@ export function Gantt({ groups, spans, projectName, ppd, today, canEdit, onEdit,
     <div className="mb-2 flex flex-wrap gap-2 text-sm" role="group" aria-label="Collapse or expand">
       <button className="btn-secondary btn-sm" onClick={shutBuildings}>Collapse all</button>
       <button className="btn-secondary btn-sm" onClick={shutStages}>Collapse stages</button>
+      <button className="btn-secondary btn-sm" onClick={shutActs}>Collapse activities</button>
       <button className="btn-secondary btn-sm" onClick={() => setShut(new Set())}>Expand all</button></div>
   <div className="card overflow-auto" style={{ maxHeight: '70vh' }} role="region" aria-label="Time schedule chart" tabIndex={0}>
     <div className="relative" style={{ width: LEFT + width }}>
@@ -73,12 +75,12 @@ export function Gantt({ groups, spans, projectName, ppd, today, canEdit, onEdit,
               {sopen && s.acts.map((a) => { const st = statusOf(a, today); const dd = delayDays(a, today);
                 return <div key={a.id}><div className={`flex border-b border-slate-100 ${canEdit ? 'cursor-pointer hover:bg-sky-50/60' : ''}`} style={{ height: ROW }} onClick={canEdit ? () => onEdit(a) : undefined} role={canEdit ? 'button' : undefined} tabIndex={canEdit ? 0 : undefined} onKeyDown={canEdit ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onEdit(a); } } : undefined} aria-label={canEdit ? `Edit ${a.activity}` : undefined}>
                   <div className="sticky left-0 z-10 flex shrink-0 items-center border-r border-slate-200 bg-white text-xs" style={{ width: LEFT }}>
-                    <span className="w-[190px] truncate pl-10 pr-1 text-[13px] text-slate-800" title={a.activity}>{a.activity}{a.is_custom && <span className="ml-1 text-[10px] text-slate-400">custom</span>}{!!a.subs?.length && <span className="ml-1 text-[10px] text-sky-700">{a.subs.length} disc.</span>}</span>
+                    <span className="flex w-[190px] items-center truncate pl-6 pr-1 text-[13px] text-slate-800" title={a.activity}>{a.subs?.length ? <button type="button" className="mr-1 shrink-0 rounded p-0.5 hover:bg-slate-200" aria-label={`${shut.has('a' + a.id) ? 'Expand' : 'Collapse'} disciplines of ${a.activity}`} aria-expanded={!shut.has('a' + a.id)} onClick={(e) => { e.stopPropagation(); toggle('a' + a.id); }} onKeyDown={(e) => e.stopPropagation()}>{shut.has('a' + a.id) ? <ChevronRight size={13} /> : <ChevronDown size={13} />}</button> : <span className="mr-1 inline-block w-[17px] shrink-0" />}<span className="truncate">{a.activity}{a.is_custom && <span className="ml-1 text-[10px] text-slate-400">custom</span>}{!!a.subs?.length && <span className="ml-1 text-[10px] text-sky-700">{a.subs.length} disc.</span>}</span></span>
                     <span className="w-[100px] px-1 leading-tight text-slate-600">{fmt(a.planned_start)}<br />{fmt(a.planned_end)}</span>
                     <span className="w-[100px] px-1 leading-tight text-slate-600">{fmt(a.actual_start)}<br />{a.actual_end ? fmt(a.actual_end) : a.actual_start ? 'in progress' : '–'}</span>
                     <span className="flex flex-col gap-0.5 px-1"><Badge tone={SSTATUS_TONE[st]}>{st}</Badge>{dd > 0 && <span className="text-[10px] font-semibold text-red-600">{dd} d late</span>}</span></div>
                   <div className="shrink-0" style={{ width }}><Bars a={a} /></div></div>
-                  {a.subs?.map((x) => { const sst = statusOf(x, today); const sd = delayDays(x, today);
+                  {!shut.has('a' + a.id) && a.subs?.map((x) => { const sst = statusOf(x, today); const sd = delayDays(x, today);
                     return <div key={x.id} className={`flex border-b border-slate-100 bg-sky-50/30 ${canEdit ? 'cursor-pointer hover:bg-sky-50' : ''}`} style={{ height: 30 }} onClick={canEdit ? () => onEditSub(a, x) : undefined} role={canEdit ? 'button' : undefined} tabIndex={canEdit ? 0 : undefined} onKeyDown={canEdit ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onEditSub(a, x); } } : undefined} aria-label={canEdit ? `Edit ${x.discipline} of ${a.activity}` : undefined}>
                       <div className="sticky left-0 z-10 flex shrink-0 items-center border-r border-slate-200 bg-sky-50 text-xs" style={{ width: LEFT }}>
                         <span className="w-[190px] truncate pl-16 pr-1 text-[12px] text-sky-900" title={x.discipline}>↳ {x.discipline}</span>
