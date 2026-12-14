@@ -3,9 +3,14 @@ import { SignJWT, jwtVerify } from 'jose';
 
 // Page-level gate. API routes do their own authentication and authorisation (lib/auth.ts, lib/perm.ts).
 const PUBLIC = ['/login', '/setup'];
-const PWA_FILES = ['/manifest.webmanifest', '/sw.js', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png']; // must load before sign-in so the phone can install the app
+const PWA_FILES = ['/manifest.webmanifest', '/sw.js', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png', '/ecg-bim-192.png', '/ecg-bim-512.png', '/ecg-bim-maskable-512.png', '/ecg-bim-apple-180.png']; // must load before sign-in so the phone can install the app
 export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
+  if (pathname.startsWith('/api') && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+    /* Cross-site request forgery guard: a browser always tells where a request came from. A change that comes from another website is refused (calls without an Origin header, e.g. from scripts, are not browser requests). */
+    const origin = req.headers.get('origin');
+    if (origin) { let host = ''; try { host = new URL(origin).host; } catch { /* malformed */ } if (!host || host !== (req.headers.get('x-forwarded-host') ?? req.headers.get('host') ?? req.nextUrl.host)) return NextResponse.json({ error: 'Request blocked: it does not come from this site' }, { status: 403 }); }
+  }
   if (pathname.startsWith('/api')) { const h = new Headers(req.headers); h.set('x-ecg-path', pathname); h.set('x-ecg-method', req.method); return NextResponse.next({ request: { headers: h } }); }   /* lets the server limit general-access (guest) sessions per request */
   if (PUBLIC.some((p) => pathname === p) || pathname === '/ecg-logo.png' || pathname === '/favicon.ico' || PWA_FILES.includes(pathname)) return NextResponse.next();
   const token = req.cookies.get('ecg_session')?.value;
