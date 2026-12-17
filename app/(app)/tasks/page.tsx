@@ -67,7 +67,7 @@ export default function TasksPage() {
       </div>
 
       {!shown.length ? <Empty title="No BIM Managers or teams found" /> : shown.map((m) => {
-        const myAreas = areas.filter((a) => (m.kind === 'team' ? a.team_id : a.manager_id) === m.id).sort((a, b) => { const pa = pById.get(a.project_id), pb = pById.get(b.project_id); return pa && pb ? byStatusMgr(pa, pb) : 0; });
+        const myAreas = areas.filter((a) => (m.kind === 'team' ? a.team_id : a.manager_id) === m.id).sort((a, b) => { const pa = a.project_id ? pById.get(a.project_id) : null, pb = b.project_id ? pById.get(b.project_id) : null; if (pa && pb) return byStatusMgr(pa, pb); if (pa && !pb) return -1; if (!pa && pb) return 1; return (a.custom_name ?? '').localeCompare(b.custom_name ?? ''); });
         const all = tasks.filter((t) => myAreas.some((a) => a.id === t.area_id));
         const st = taskStats(all, today);
         const editor = m.kind === 'team' ? canEditTeamTasks(me.role, me.employee_id, m.team!.member_ids) : canEditTasks(me.role, me.employee_id, m.id, data.assignments);
@@ -83,9 +83,9 @@ export default function TasksPage() {
             </button>
             {isOpen && <div className="space-y-4 p-4">
               <TaskCalendar tasks={all.filter(visible)} today={today} isLate={(t) => isOverdue(t, today)} onOpen={editor ? (t) => setTaskForm({ area_id: t.area_id, task: t }) : undefined}
-                detail={(t) => { const p = pById.get(areas.find((a) => a.id === t.area_id)?.project_id ?? ''); return [p ? `${p.project_no ? p.project_no + ' · ' : ''}${p.name}` : null, t.assignee_id ? emp.get(t.assignee_id)?.name : 'Unassigned', t.status, [t.start_date, t.due_date].filter(Boolean).map((d) => fmtDate(d!)).join(' → ')].filter(Boolean).join(' · '); }} />
+                detail={(t) => { const ar = areas.find((a) => a.id === t.area_id); const p = ar?.project_id ? pById.get(ar.project_id) : null; const label = p ? `${p.project_no ? p.project_no + ' · ' : ''}${p.name}` : (ar?.custom_name ?? null); return [label, t.assignee_id ? emp.get(t.assignee_id)?.name : 'Unassigned', t.status, [t.start_date, t.due_date].filter(Boolean).map((d) => fmtDate(d!)).join(' → ')].filter(Boolean).join(' · '); }} />
               {m.kind === 'team' && <p className="text-sm text-slate-600"><b>Members:</b> {m.team!.member_ids.length ? m.team!.member_ids.map((id) => emp.get(id)?.name ?? '—').join(', ') : 'none yet'}</p>}
-              <div className="flex flex-wrap gap-2">{manage && <button className="btn-secondary btn-sm" onClick={() => setAddArea(m)}><FolderPlus size={14} />Add project</button>}
+              <div className="flex flex-wrap gap-2">{manage && <button className="btn-secondary btn-sm" onClick={() => setAddArea(m)}><FolderPlus size={14} />Add project / section</button>}
                 {m.kind === 'team' && canManageTeams(me.role) && <><button className="btn-secondary btn-sm" onClick={() => setTeamForm(m.team!)}><Pencil size={14} />Edit team &amp; members</button><button className="btn-ghost btn-sm text-red-600" onClick={() => setDelTeam(m.team!)}><Trash2 size={14} />Delete team</button></>}</div>
               {!myAreas.length && <p className="text-sm text-slate-500">No projects yet.{manage ? (m.kind === 'team' ? ' Add a project to start tracking tasks.' : ' Add one of your projects to start tracking tasks.') : ''}</p>}
               {myAreas.map((a) => {
@@ -94,7 +94,7 @@ export default function TasksPage() {
                 return (
                   <div key={a.id} className="rounded-lg border border-slate-200">
                     <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2">
-                      <b className="text-sm text-brand-800">{p?.project_no ? `${p.project_no} · ` : ''}{p?.name ?? 'Project'}</b>{p && <StatusBadge status={p.status} />}
+                      <b className="text-sm text-brand-800">{p ? `${p.project_no ? `${p.project_no} · ` : ''}${p.name}` : (a.custom_name ?? 'Section')}</b>{p ? <StatusBadge status={p.status} /> : <Badge tone="gray">Not a project</Badge>}
                       <span className="ml-auto flex gap-2">
                         {editor && <button className="btn-primary btn-sm" onClick={() => setTaskForm({ area_id: a.id })}><Plus size={14} />Add task</button>}
                         {manage && <button className="btn-ghost btn-sm text-red-600" aria-label="Remove project" onClick={() => setDelArea(a.id)}><Trash2 size={14} /></button>}
@@ -128,20 +128,26 @@ export default function TasksPage() {
         <p className="mb-3 text-sm">"{delTask.title}" repeats. What do you want to delete?</p>
         <div className="flex flex-col gap-2">{([['', 'Only this task'], ['following', 'This task and the following ones'], ['all', 'All tasks of the series']] as const).map(([scope, label]) => <button key={scope} className={scope === 'all' ? 'btn-danger' : 'btn-secondary'} onClick={() => { const t = delTask!; setDelTask(null); call(() => api(`/api/tasks/${t.id}${scope ? `?scope=${scope}` : ''}`, { method: 'DELETE' }), 'Deleted'); }}>{label}</button>)}</div></Modal>}
       <Confirm open={!!delTask && !delTask.series_id} title="Delete task" message={`Delete "${delTask?.title}"?`} confirmLabel="Delete" danger onClose={() => setDelTask(null)} onConfirm={() => { const t = delTask!; setDelTask(null); call(() => api(`/api/tasks/${t.id}`, { method: 'DELETE' }), 'Task deleted'); }} />
-      <Confirm open={!!delArea} title="Remove project" message={`Remove this project from the area? Its ${tasks.filter((t) => t.area_id === delArea).length} task(s) will be deleted too.`} confirmLabel="Remove" danger onClose={() => setDelArea(null)} onConfirm={() => { const id = delArea!; setDelArea(null); call(() => api(`/api/task-areas/${id}`, { method: 'DELETE' }), 'Project removed'); }} />
+      <Confirm open={!!delArea} title="Remove section" message={`Remove this section? Its ${tasks.filter((t) => t.area_id === delArea).length} task(s) will be deleted too.`} confirmLabel="Remove" danger onClose={() => setDelArea(null)} onConfirm={() => { const id = delArea!; setDelArea(null); call(() => api(`/api/task-areas/${id}`, { method: 'DELETE' }), 'Project removed'); }} />
     </div>
   );
 }
 
 function AddArea({ group, onClose, onDone }: { group: { id: string; kind: 'manager' | 'team' }; onClose: () => void; onDone: () => void }) {
-  const { data } = useApp(); const toast = useToast(); const [pid, setPid] = useState('');
+  const { data } = useApp(); const toast = useToast(); const [mode, setMode] = useState<'project' | 'custom'>('project'); const [pid, setPid] = useState(''); const [custom, setCustom] = useState('');
   const isTeam = group.kind === 'team';
-  const used = new Set((data.task_areas ?? []).filter((a) => (isTeam ? a.team_id : a.manager_id) === group.id).map((a) => a.project_id));
+  const used = new Set((data.task_areas ?? []).filter((a) => (isTeam ? a.team_id : a.manager_id) === group.id && a.project_id).map((a) => a.project_id as string));
   const opts = (isTeam ? data.projects.map((p) => p.id) : managedProjectIds(group.id, data.assignments)).filter((id) => !used.has(id)).map((id) => data.projects.find((p) => p.id === id)).filter((p): p is NonNullable<typeof p> => !!p).sort(compareByStatusThenManager(managerNames(data.assignments, data.employees)));
-  const save = async () => { try { await api('/api/task-areas', { body: { ...(isTeam ? { team_id: group.id } : { manager_id: group.id }), project_id: pid } }); toast('Project added'); onDone(); } catch (e: any) { toast(e.message, 'err'); } };
-  return <Modal open onClose={onClose} title="Add project" footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={!pid} onClick={save}>Add</button></>}>
-    <Field label={isTeam ? 'Project' : "Project (one of this BIM Manager's projects)"}><SearchSelect ariaLabel="Project" options={opts.map((p) => ({ value: p.id, label: `${p.project_no ? `${p.project_no} · ` : ''}${p.name}` }))} value={pid} onChange={setPid} /></Field>
-    {!opts.length && <p className="mt-2 text-sm text-slate-500">All available projects are already added.</p>}
+  const title = custom.trim();
+  const save = async () => { try { const body: any = { ...(isTeam ? { team_id: group.id } : { manager_id: group.id }) }; if (mode === 'project') body.project_id = pid; else body.custom_name = title; await api('/api/task-areas', { body }); toast(mode === 'project' ? 'Project added' : 'Section added'); onDone(); } catch (e: any) { toast(e.message, 'err'); } };
+  return <Modal open onClose={onClose} title="Add section" footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={mode === 'project' ? !pid : !title} onClick={save}>Add</button></>}>
+    <div className="mb-3 flex rounded-lg border border-slate-300 bg-slate-50 p-0.5 text-sm" role="tablist" aria-label="Kind of section">
+      <button type="button" role="tab" aria-selected={mode === 'project'} className={`flex-1 rounded-md px-3 py-1.5 ${mode === 'project' ? 'bg-white font-medium text-brand-900 shadow-sm' : 'text-slate-600'}`} onClick={() => setMode('project')}>From a project</button>
+      <button type="button" role="tab" aria-selected={mode === 'custom'} className={`flex-1 rounded-md px-3 py-1.5 ${mode === 'custom' ? 'bg-white font-medium text-brand-900 shadow-sm' : 'text-slate-600'}`} onClick={() => setMode('custom')}>Other (type a title)</button></div>
+    {mode === 'project' ? <>
+      <Field label={isTeam ? 'Project' : "Project (one of this BIM Manager's projects)"}><SearchSelect ariaLabel="Project" options={opts.map((p) => ({ value: p.id, label: `${p.project_no ? `${p.project_no} · ` : ''}${p.name}` }))} value={pid} onChange={setPid} /></Field>
+      {!opts.length && <p className="mt-2 text-sm text-slate-500">All available projects are already added.</p>}</> :
+      <Field label="Title" hint="A free-text title for tasks that are not tied to a project, e.g. “Department admin”, “Training”, “Weekly reports”."><input className="input" autoFocus placeholder="e.g. Department admin" value={custom} maxLength={200} onChange={(e) => setCustom(e.target.value)} /></Field>}
   </Modal>;
 }
 
@@ -151,7 +157,7 @@ function TaskForm({ area_id, task, onClose, onDone }: { area_id: string; task?: 
   const [preset, setPreset] = useState<string>(task ? (isTpl ? task.title : '__other') : '');
   const [f, setF] = useState({ building_no: task?.building_no ?? '', comment: task?.comment ?? '', title: task?.title ?? '', start_date: task?.start_date ?? '', due_date: task?.due_date ?? '', assignee_id: task?.assignee_id ?? '', status: task?.status ?? 'Not Started' });
   const area = (data.task_areas ?? []).find((a) => a.id === area_id);
-  const team = new Set(area?.team_id ? (data.teams ?? []).find((t) => t.id === area.team_id)?.member_ids ?? [] : data.assignments.filter((a) => a.project_id === area?.project_id).map((a) => a.employee_id));
+  const team = new Set(area?.team_id ? (data.teams ?? []).find((t) => t.id === area.team_id)?.member_ids ?? [] : area?.project_id ? data.assignments.filter((a) => a.project_id === area.project_id).map((a) => a.employee_id) : []);
   const act = data.employees.filter((e) => e.active || e.id === f.assignee_id);
   const title = (preset === '__other' ? f.title : preset).trim();
   const needC = commentMissing(f.status, f.comment);

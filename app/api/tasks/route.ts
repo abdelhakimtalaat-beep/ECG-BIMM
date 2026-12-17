@@ -12,8 +12,8 @@ export async function POST(req: Request) {
   return handle(async () => {
     const me = await requireUser();
     const b = taskBody.extend({ area_id: z.string().uuid(), repeat: z.object({ freq: z.enum(['daily', 'weekly', 'monthly', 'days']), weekdays: z.array(z.number().int().min(0).max(6)).max(7).optional(), until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).nullish() }).parse(await json(req));
-    const a = await one<any>('select a.manager_id,a.team_id,p.name pname from task_areas a join projects p on p.id=a.project_id where a.id=$1', [b.area_id]);
-    if (!a) throw new ApiError(404, 'Project not found in this area');
+    const a = await one<any>("select a.manager_id,a.team_id,coalesce(p.name,a.custom_name) pname from task_areas a left join projects p on p.id=a.project_id where a.id=$1", [b.area_id]);
+    if (!a) throw new ApiError(404, 'Section not found');
     await assertAreaEditor(me, a);
     checkDates(b.start_date, b.due_date);
     checkComment(b.status, b.comment);

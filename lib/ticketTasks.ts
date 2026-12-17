@@ -20,7 +20,7 @@ export async function syncTicketTask(o: TicketTaskIn): Promise<TaskResult> {
   try {
     if (!o.assigneeEmp) return 'no-employee';
     const owner = await areaOwner(o.actorEmp ?? o.assigneeEmp, o.projectId); if (!owner) return 'no-owner';
-    await q(`insert into task_areas(manager_id,project_id,created_by) values($1,$2,$3) on conflict (manager_id, project_id) do nothing`, [owner, o.projectId, o.by]);   /* the project is added when it is not there yet */
+    if (!(await one('select 1 x from task_areas where manager_id=$1 and project_id=$2', [owner, o.projectId]))) await q('insert into task_areas(manager_id,project_id,created_by) values($1,$2,$3)', [owner, o.projectId, o.by]);   /* the project is added when it is not there yet */
     const area = (await one<{ id: string }>('select id from task_areas where manager_id=$1 and project_id=$2', [owner, o.projectId]))!.id;
     const no = `TS-${String(o.ticketNo).padStart(4, '0')}`; const title = `[${no}] ${o.title}`.slice(0, 300); const note = `BIM Ticket ${no} (${o.type}) from ${o.requester}`;
     const have = await one<{ id: string }>('select id from tasks where ticket_id=$1', [o.ticketId]);
