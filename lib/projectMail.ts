@@ -12,6 +12,6 @@ export function assignedMail(a: AssignedMail): { subject: string; text: string }
     ...(p.status ? [`Status: ${p.status}`] : []), ...(p.built_up_area ? [`Built-up area: ${Math.round(p.built_up_area).toLocaleString('en-US')} m²`] : []),
     `Your role: ${role}`, `BIM Manager: ${a.managers.join(', ') || '—'}`, `BIM Coordinator(s): ${a.coordinators.join(', ') || '—'}`, `Assigned by: ${a.by}`, '',
     'Next steps: open the project, add its contents (buildings) under "Project contents", then track the work on the BIM Process Map.',
-    ...(a.url ? ['', `Open the portal: ${a.url}`] : [])];
+    ...(a.url ? ['', `Open Projects in the portal: ${a.url}`] : [])];
   return { subject: `${a.isNew ? 'New project' : 'Project assignment'}: ${title} — you are ${role}`, text: lines.join('\n') };
 }

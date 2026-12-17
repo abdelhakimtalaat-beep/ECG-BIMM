@@ -17,7 +17,7 @@ export async function middleware(req: NextRequest) {
   let valid = false, uid: unknown, iat = 0;
   const key = process.env.SESSION_SECRET ? new TextEncoder().encode(process.env.SESSION_SECRET) : null;
   if (token && key) { try { const { payload } = await jwtVerify(token, key); valid = true; uid = payload.uid; iat = payload.iat ?? 0; } catch {} }
-  if (!valid) { const url = req.nextUrl.clone(); url.pathname = '/login'; url.search = ''; return NextResponse.redirect(url); }
+  if (!valid) { const url = req.nextUrl.clone(); const wanted = pathname + req.nextUrl.search; url.pathname = '/login'; url.search = ''; if (pathname !== '/') url.searchParams.set('next', wanted); return NextResponse.redirect(url); }   /* the e-mail links open the tab the e-mail is about, after sign-in */
   const res = NextResponse.next();
   /* Sliding session: while the person keeps working, the 10-hour session is renewed (at most once an hour), so it never ends in the middle of the work day. */
   if (key && typeof uid === 'string' && Date.now() / 1000 - iat > 3600) {

@@ -1,5 +1,6 @@
 // AI Tickets: database helpers and e-mails (the rules themselves are in lib/aiTickets.ts). Mail never blocks or fails the request.
 import { one, q } from './db';
+import { portalLink } from './links';
 import { sendMail } from './mailer';
 import { safe, type MailResult } from './notify';
 import { aiMessage, type AiMail } from './aiTickets';
@@ -11,8 +12,7 @@ export const engineers = () => q<Person>(`select u.id, u.email, coalesce(e.name,
 export const adminPeople = () => q<Person>(`select u.id, u.email, coalesce(u.full_name, u.email) as name from users u where u.role='admin' and u.active and not coalesce(u.is_guest,false) order by 3`);
 /** Everybody who may be assigned a ticket: the R&D engineers and the Administrators. */
 export const team = async () => { const m = new Map<string, Person>(); for (const p of [...(await engineers()), ...(await adminPeople())]) m.set(p.id, p); return [...m.values()]; };
-const base = () => { const u = process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : ''); return u ? u.replace(/\/$/, '') : null; };
-export const aiLink = (id?: string) => { const b = base(); return b ? `${b}/ai-tickets${id ? `?t=${id}` : ''}` : null; };
+export const aiLink = (id?: string) => portalLink('/ai-tickets', { t: id });
 type MailRow = { id?: string; ticket_no: number | string; title: string; category: string; software: string; priority: string };
 /** One e-mail to one person. */
 export const mailAi = (to: { email: string; name: string } | null, t: MailRow, m: AiMail): Promise<MailResult> => safe(async () => {

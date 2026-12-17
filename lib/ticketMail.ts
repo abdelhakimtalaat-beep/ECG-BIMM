@@ -1,11 +1,12 @@
 // Sends the e-mails of the troubleshooting workflow. Never blocks or fails the request.
 import { one, q } from './db';
+import { portalLink } from './links';
 import { sendMail } from './mailer';
 import { safe, type MailResult } from './notify';
 import { getReviewerIds } from './ticketAccess';
 import { ticketMessage, type TicketMail } from './tickets';
 
-const link = () => { const u = process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : ''); return u ? u.replace(/\/$/, '') + '/troubleshooting' : null; };
+const link = () => portalLink('/troubleshooting');
 type Row = { ticket_no: number; title: string; project_name: string; software: string; priority: string; problem?: string; ticket_type?: string };
 export const adminsOf = () => q<{ id: string; email: string; full_name: string | null }>(`select id,email,full_name from users where role='admin' and active and not coalesce(is_guest,false)`).catch(() => q<{ id: string; email: string; full_name: string | null }>(`select id,email,full_name from users where role='admin' and active`));
 /** One e-mail to one person (optionally with the answer image attached). */

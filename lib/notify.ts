@@ -3,6 +3,7 @@ import { after } from 'next/server';
 import { one } from './db';
 import { buildIcs } from './ics';
 import { mailEnabled, sendMail } from './mailer';
+import { linkLines, portalLink } from './links';
 import { assignedMail } from './projectMail';
 
 export type MailResult = 'sent' | 'skipped' | 'failed' | 'off' | 'queued';
@@ -32,7 +33,7 @@ export async function taskInvite(t: TaskLite, by: string): Promise<boolean> {
   const summary = `${done ? '[Completed] ' : ''}Task: ${t.title} — ${c?.pname ?? ''}`;
   const lines = [`Hello ${a.name},`, '', 'A task assigned to you was created or updated in the ECG BIM Portal.', '', `Task: ${t.title}`, `Project: ${c?.pname ?? '—'}`, ...(t.building_no ? [`Building No.: ${t.building_no}`] : []), `BIM Manager / Team: ${c?.mname ?? '—'}`,
     `Start date: ${t.start_date ?? '—'}`, `Due date: ${t.due_date ?? '—'}`, `Status: ${t.status}`, ...(t.comment ? [`Comment: ${t.comment}`] : []), `Updated by: ${by}`];
-  await sendMail({ to: a.email, subject: `${done ? 'Completed' : 'Task'}: ${t.title}`, text: lines.join('\n'),
+  await sendMail({ to: a.email, subject: `${done ? 'Completed' : 'Task'}: ${t.title}`, text: [...lines, ...linkLines('Open BIM Manager Tasks in the portal', portalLink('/tasks'))].join('\n'),
     ics: when ? { method: 'REQUEST', content: buildIcs({ uid: `task-${t.id}@${DOMAIN}`, seq: nowSeq(), method: 'REQUEST', summary, description: lines.slice(4, lines.length - 1).join('\n'), start: when, end: t.due_date ?? when, organizerEmail: org.email, organizerName: org.name, attendeeEmail: a.email, attendeeName: a.name }) } : undefined });
   return true;
 }
@@ -40,7 +41,7 @@ export async function taskInvite(t: TaskLite, by: string): Promise<boolean> {
 export async function taskCancel(t: Omit<TaskLite, 'status'>, assigneeId: string | null): Promise<boolean> {
   const a = await person(assigneeId); if (!a?.email) return false;
   const org = organizer(); const when = t.start_date || t.due_date;
-  await sendMail({ to: a.email, subject: `Cancelled: ${t.title}`, text: `Hello ${a.name},\n\nThe task "${t.title}" is no longer assigned to you.`,
+  await sendMail({ to: a.email, subject: `Cancelled: ${t.title}`, text: `Hello ${a.name},\n\nThe task "${t.title}" is no longer assigned to you.${linkLines('Open BIM Manager Tasks in the portal', portalLink('/tasks')).join('\n')}`,
     ics: when ? { method: 'CANCEL', content: buildIcs({ uid: `task-${t.id}@${DOMAIN}`, seq: nowSeq(), method: 'CANCEL', summary: `Task: ${t.title}`, start: when, end: t.due_date ?? when, organizerEmail: org.email, organizerName: org.name, attendeeEmail: a.email, attendeeName: a.name }) } : undefined });
   return true;
 }
@@ -53,14 +54,14 @@ export async function reelInvite(r: ReelLite): Promise<boolean> {
   const org = organizer(); const cancel = r.status === 'Cancelled';
   const what = r.topic || 'BIM Reel session';
   const lines = [`Hello ${a.name},`, '', cancel ? 'Your BIM Reel session has been cancelled.' : 'You are scheduled to present a BIM Reel.', '', `Date: ${r.session_date}`, `Topic: ${r.topic ?? '—'}`, `Software: ${r.software ?? '—'}`, ...(r.link ? [`Link: ${r.link}`] : [])];
-  await sendMail({ to: a.email, subject: `${cancel ? 'Cancelled: ' : ''}BIM Reel ${r.session_date}: ${what}`, text: lines.join('\n'),
+  await sendMail({ to: a.email, subject: `${cancel ? 'Cancelled: ' : ''}BIM Reel ${r.session_date}: ${what}`, text: [...lines, ...linkLines('Open the BIM Reels plan in the portal', portalLink('/reels'))].join('\n'),
     ics: { method: cancel ? 'CANCEL' : 'REQUEST', content: buildIcs({ uid: `reel-${r.id}@${DOMAIN}`, seq: nowSeq(), method: cancel ? 'CANCEL' : 'REQUEST', summary: `BIM Reel: ${what}`, description: lines.slice(4).join('\n'), start: r.session_date, organizerEmail: org.email, organizerName: org.name, attendeeEmail: a.email, attendeeName: a.name }) } });
   return true;
 }
 /** Reel deleted or given to another speaker -> remove it from the old speaker's calendar. */
 export const reelCancel = (r: ReelLite) => reelInvite({ ...r, status: 'Cancelled' });
 
-const portalUrl = () => { const u = process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : ''); return u ? u.replace(/\/$/, '') + '/projects' : null; };
+const portalUrl = () => portalLink('/projects');
 /** Project assignment -> e-mail to the BIM Manager / BIM Coordinator. Returns false when nothing was sent (no e-mail address, or he made the change himself). */
 export async function projectAssigned(projectId: string, employeeId: string, role: 'manager' | 'coordinator', byName: string, byEmail: string, isNew: boolean): Promise<boolean> {
   const a = await person(employeeId); if (!a?.email) return false; if (a.email.toLowerCase() === byEmail.toLowerCase()) return false;

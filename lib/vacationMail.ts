@@ -1,5 +1,6 @@
 // E-mails of the vacation workflow (never block or fail the request).
 import { one, q } from './db';
+import { linkLines, portalLink } from './links';
 import { sendMail } from './mailer';
 import { safe } from './notify';
 import { VAC_STATUS_LABEL, type VacStatus } from './vacations';
@@ -8,7 +9,7 @@ export interface VacMailData { id: string; employee: string; start_date: string;
 const detail = (v: VacMailData) => [`Employee: ${v.employee}`, `From: ${v.start_date}`, `To: ${v.end_date}`, `Number of days: ${v.days}`, `Replacement: ${v.replacement}`, `Important notes for the replacement: ${v.notes || '—'}`, `Location during the vacation: ${v.location}`, ...(v.auto_reply ? ['An automatic email reply should be sent to related teams during the vacation (confirmed).'] : [])];
 export const deptManagers = (exceptId: string) => q<{ id: string; name: string; email: string | null }>(`select id,name,email from employees where job_category='department_manager' and active and id<>$1`, [exceptId]);
 export const personOf = (id: string | null) => (id ? one<{ id: string; name: string; email: string | null }>('select id,name,email from employees where id=$1', [id]) : Promise.resolve(null));
-const send = (to: { email: string | null } | null | undefined, subject: string, lines: string[]) => safe(async () => { if (!to?.email) return false; await sendMail({ to: to.email, subject, text: lines.join('\n') }); return true; });
+const send = (to: { email: string | null } | null | undefined, subject: string, lines: string[]) => safe(async () => { if (!to?.email) return false; await sendMail({ to: to.email, subject, text: [...lines, ...linkLines('Open Vacations in the portal', portalLink('/vacations'))].join('\n') }); return true; });
 const sendAll = (to: ({ email: string | null } | null)[], subject: string, lines: (n: any) => string[]) => { const seen = new Set<string>(); return Promise.all(to.filter((p): p is { email: string; name?: string } => !!p?.email && !seen.has(p.email.toLowerCase()) && !!seen.add(p.email.toLowerCase())).map((p) => send(p, subject, lines(p)))); };
 
 /** New request: the replacement is informed; the approvers are asked to decide. */
