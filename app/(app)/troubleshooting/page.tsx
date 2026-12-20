@@ -66,7 +66,7 @@ export default function TroubleshootingPage() {
   const count = (s: string) => (rows ?? []).filter((t) => t.status === s).length;
   const todo = reviewer ? count('New') + count('Answered') : (rows ?? []).filter((t) => t.status === 'Assigned' && (t.assignee_id === me.id || (!t.assignee_id && t.recipient))).length;
   return (<div className="space-y-4">
-    <PageHeader title="BIM Ticket" subtitle={rows ? `${rows.length} ticket${rows.length === 1 ? '' : 's'}${todo ? ` · ${todo} need${todo === 1 ? 's' : ''} your action` : ''}` : 'Loading…'} actions={<button className="btn-primary" onClick={() => ask() && setAdd(true)}><Plus size={16} />New ticket</button>} />
+    <PageHeader title="BIM Support" subtitle={rows ? `${rows.length} ticket${rows.length === 1 ? '' : 's'}${todo ? ` · ${todo} need${todo === 1 ? 's' : ''} your action` : ''}` : 'Loading…'} actions={<button className="btn-primary" onClick={() => ask() && setAdd(true)}><Plus size={16} />New ticket</button>} />
     <div className="card flex flex-wrap items-center gap-2 p-3"><SearchBox value={q} onChange={setQ} placeholder="Search tickets" />
       <button onClick={() => setMine(!mine)} aria-pressed={mine} title="Show only the tickets you sent or that were sent to you. Without it you also see every resolved ticket of everybody." className={`rounded-full border px-3 py-1 text-sm ${mine ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}>My tickets only</button>
       <select className="input w-44" value={type} onChange={(e) => setType(e.target.value)} aria-label="Filter by ticket type"><option value="">All types</option>{TICKET_TYPES.map((x) => <option key={x}>{x}</option>)}</select>

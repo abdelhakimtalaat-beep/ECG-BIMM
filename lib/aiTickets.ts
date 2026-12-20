@@ -3,15 +3,15 @@
 export const AI_PROJECT = 'BIM – R&D';
 export const AI_CATEGORIES = ['AI Integration into BIM Software', 'MCP Skills Development', 'BIM Workflow Automation', 'AI Research and Innovation', 'Existing AI Solution Issue / Improvement'] as const;
 export const AI_SOFTWARE = ['Autodesk Revit', 'Autodesk Navisworks', 'Autodesk Civil 3D', 'Autodesk AutoCAD', 'Autodesk Forma (ACC)', 'Autodesk Robot Structural Analysis', 'Autodesk InfraWorks', 'Autodesk Plant 3D', 'Etabs', 'ArcGIS', 'Others'] as const;
-export const AI_REQUEST_TYPES = ['New Idea', 'New Skill', 'Existing Skill Improvement', 'Automation or Integration'] as const;
+export const AI_REQUEST_TYPES = ['New Tool', 'AI Solution', 'Update BIM Standard', 'General Idea'] as const;
 export const AI_SKILL_KINDS = ['A new Skill', 'An enhancement to an existing Skill', 'A correction to an existing Skill', 'An integration between multiple Skills', 'A request to connect a Skill with a new MCP Tool or software API'] as const;
 export const AI_PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'] as const;
 export const AI_METHODS = ['AI Skill', 'MCP Tool', 'Revit Add-in', 'API integration', 'Script', 'Standalone application', 'Other'] as const;
 export const AI_FEASIBILITY = ['High', 'Medium', 'Low'] as const;
 export const SKILL_CATEGORY = 'MCP Skills Development';
 /** The ticket form has no category field any more: the type decides, and the category column (reports, skill or solution) is derived from it. */
-export const SKILL_TYPES: readonly string[] = ['New Skill', 'Existing Skill Improvement'];
-export const categoryOf = (requestType: unknown): string => { const x = String(requestType ?? ''); return SKILL_TYPES.includes(x) ? SKILL_CATEGORY : x === 'Automation or Integration' ? 'BIM Workflow Automation' : 'AI Research and Innovation'; };
+export const SKILL_TYPES: readonly string[] = ['AI Solution'];
+export const categoryOf = (requestType: unknown): string => { const x = String(requestType ?? ''); return x === 'AI Solution' ? SKILL_CATEGORY : x === 'New Tool' ? 'BIM Workflow Automation' : 'AI Research and Innovation'; };
 export const MAIN_STATUSES = ['New Submission', 'Initial Review', 'Information Required', 'Technical Evaluation', 'Accepted for R&D', 'Rejected', 'Deferred', 'Development', 'Internal Testing', 'Requester Testing', 'Modification Required', 'Final Approval', 'Released', 'Closed'] as const;
 export const SPECIAL_STATUSES = ['Duplicate Request', 'Already Available Solution', 'Not Technically Feasible', 'Outside BIM Department Scope', 'Pending External Dependency', 'On Hold'] as const;
 export const AI_STATUSES: readonly string[] = [...MAIN_STATUSES, ...SPECIAL_STATUSES];
@@ -143,9 +143,13 @@ export function validateAiNew(b: Partial<NewAi>): string | null {
   if (s(b.software) === 'Others' && s(b.software_other).length < 2) return 'Write the name of the software';
   if (!one(AI_REQUEST_TYPES, b.request_type)) return 'Select the request type';
   if (SKILL_TYPES.includes(s(b.request_type)) && !one(AI_SKILL_KINDS, b.skill_kind)) return 'Select what kind of Skill request this is';
-  if (s(b.description).length < 20) return 'Describe the request (at least 20 characters)'; if (s(b.current_workflow).length < 10) return 'Describe the current workflow or the existing problem';
-  if (s(b.proposed_workflow).length < 10) return 'Describe the AI-assisted workflow you propose'; if (s(b.expected_outcome).length < 10) return 'Describe the expected outcome';
-  if (s(b.expected_value).length < 5) return 'Describe the expected value or quality improvement'; if (!one(AI_PRIORITIES, b.priority)) return 'Select the priority';
+  if (s(b.description).length < 20) return 'Describe the request (at least 20 characters)';
+  if (s(b.request_type) !== 'General Idea') {   /* General Idea entries can be short; the other types need the full picture */
+    if (s(b.current_workflow).length < 10) return 'Describe the current workflow or the existing problem';
+    if (s(b.proposed_workflow).length < 10) return 'Describe the AI-assisted workflow you propose'; if (s(b.expected_outcome).length < 10) return 'Describe the expected outcome';
+    if (s(b.expected_value).length < 5) return 'Describe the expected value or quality improvement';
+  }
+  if (!one(AI_PRIORITIES, b.priority)) return 'Select the priority';
   for (const [k, max] of Object.entries(LIMITS)) if (s((b as any)[k]).length > max) return `"${k.replace(/_/g, ' ')}" is too long (at most ${max} characters)`;
   return null;
 }

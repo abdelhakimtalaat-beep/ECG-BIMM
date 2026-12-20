@@ -21,7 +21,7 @@ export const sameHash = (a: string, b: string) => a.length === b.length && timin
 const PREFIX_TABS: [string, string[]][] = [
   ['projects', ['/projects', '/', '/teams', '/acc-stats']], ['teams', ['/teams', '/tasks']], ['tasks', ['/tasks']], ['task-areas', ['/tasks']], ['reels', ['/reels', '/']], ['courses', ['/courses']], ['bim-tools', ['/bim-tools']],
   ['contacts', ['/contacts']], ['meetings', ['/meetings']], ['vacations', ['/vacations']], ['evaluations', ['/evaluation']], ['proposals', ['/proposals']], ['process', ['/process-map']],
-  ['email-templates', ['/email-templates']], ['wishes', ['/wishes']], ['birthdays', ['/', '/org', '/contacts']], ['issues', ['/']], ['assignments', ['/projects', '/teams']],
+  ['email-templates', ['/email-templates']], ['birthdays', ['/', '/org', '/contacts']], ['issues', ['/']], ['assignments', ['/projects', '/teams']],
   ['employees', ['/org', '/contacts', '/teams']], ['acc/assignees', ['/acc-stats']],
 ];
 /** The exports a guest may use when downloads are allowed (they only read, and only for the tabs that are enabled). */

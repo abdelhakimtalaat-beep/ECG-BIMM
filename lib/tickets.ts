@@ -6,12 +6,11 @@
 export const SOFTWARE = ['Revit', 'Civil 3D', 'Navisworks', 'Autodesk Forma', 'AutoCAD', 'Plant 3D', 'InfraWorks', 'ArcGIS', 'Other'] as const;
 /** What to write in the description box, by ticket type (shown as the hint inside the box). */
 export const problemHint = (type: string): string => type === 'Troubleshooting' ? 'What happened, what you expected, any error message, and any trials you made to solve it'
-  : type === 'New Tool' ? 'What the tool should do, and why it is needed'
-  : type === 'New Skill' ? 'Mention the step-by-step process, the task execution order, the mandatory requirements, the exceptions, which tools to use, and the inputs and expected deliverables'
+  : type === 'Review Family' ? 'Which family or content to review, which standard or checklist to apply, and any specific concerns (naming, parameters, LOD, performance)'
   : 'Select the ticket type first: this box then tells you what to write';
-export const TICKET_TYPES = ['Troubleshooting', 'New Tool', 'New Skill'] as const;
+export const TICKET_TYPES = ['Troubleshooting', 'Review Family'] as const;
 /** New Tool and New Skill tickets always belong to project BIM and go to the BIM Managers only. */
-export const isBimType = (type: string) => type === 'New Tool' || type === 'New Skill';
+export const isBimType = (_type: string) => false;   /* kept for callers; BIM Support tickets always carry a real project */
 export const PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'] as const;
 export const TICKET_STATUSES = ['New', 'Assigned', 'Answered', 'Resolved'] as const;
 export const STATUS_LABEL: Record<string, string> = { New: 'New', Assigned: 'Assigned', Answered: 'Awaiting review', Resolved: 'Resolved' };

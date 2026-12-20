@@ -17,7 +17,7 @@ const ok = { project_id: 'p', ticket_type: 'Troubleshooting', software: 'Revit',
 test('validation: everything is mandatory except mobile and image', () => {
   assert.equal(validateNew(ok), null); assert.equal(validateNew({ ...ok, mobile: '0100 123 4567' }), null); assert.equal(validateNew({ ...ok, mobile: '' }), null);
   assert.match(validateNew({ ...ok, project_id: '' })!, /project/); assert.match(validateNew({ ...ok, software: 'Excel' })!, /software/); assert.match(validateNew({ ...ok, title: 'ab' })!, /title/);
-  assert.match(validateNew({ ...ok, problem: 'short' })!, /description/); assert.match(validateNew({ ...ok, ticket_type: '' })!, /type/); assert.equal(validateNew({ ...ok, ticket_type: 'New Tool' }), null); assert.match(validateNew({ ...ok, priority: '' })!, /priority/); assert.match(validateNew({ ...ok, extension: '' })!, /extension/);
+  assert.match(validateNew({ ...ok, problem: 'short' })!, /description/); assert.match(validateNew({ ...ok, ticket_type: '' })!, /type/); assert.equal(validateNew({ ...ok, ticket_type: 'Review Family' }), null); assert.match(validateNew({ ...ok, priority: '' })!, /priority/); assert.match(validateNew({ ...ok, extension: '' })!, /extension/);
   assert.match(validateNew({ ...ok, extension: 'abc' })!, /extension/); assert.match(validateNew({ ...ok, mobile: 'abc' })!, /mobile/);
 });
 test('reviewers added by the Administrator', () => {
@@ -45,13 +45,13 @@ test('routing: recipients may solve a ticket until one takes it', () => {
   assert.ok(!canAnswer(r, { ...open, recipient: false }) && !canView(r2, { ...open, recipient: false }));
   assert.ok(!canAnswer(r, { ...open, assignee_id: 'x' }) && canView(r, { ...open, assignee_id: 'x' }));   /* somebody else took it: the others only watch */
   assert.ok(canAnswer(r, { ...open, assignee_id: 'm' }) && !canAnswer(r, { ...open, status: 'Answered' }));
-  assert.equal(routeLabel('New Tool'), 'BIM Managers'); assert.match(routeLabel('Troubleshooting'), /BIM Managers and BIM Coordinators/);
+  assert.match(routeLabel('Review Family'), /BIM Managers and BIM Coordinators/); assert.match(routeLabel('Troubleshooting'), /BIM Managers and BIM Coordinators/);
 });
 test('routing e-mails', () => {
   const tk = { ticket_no: 5, title: 'Add-in', project_name: '3613 Spine', software: 'Revit', priority: 'Low', problem: 'Need a tool', ticket_type: 'New Tool' };
   assert.match(ticketMessage(tk, { kind: 'incoming', by: 'Sara', others: ['Omar'] }, 'Ali', null).text, /Omar/);
   assert.match(ticketMessage(tk, { kind: 'new', by: 'Sara', routedTo: ['Ali', 'Omar'] }, 'Admin', null).text, /automatically to: Ali, Omar/);
-  assert.match(ticketMessage(tk, { kind: 'new', by: 'Sara', routedTo: [], type: 'New Tool' }, 'Admin', null).text, /BIM Managers/);
+  assert.match(ticketMessage({ ...tk, ticket_type: 'Review Family' }, { kind: 'new', by: 'Sara', routedTo: [] }, 'Admin', null).text, /BIM Managers/);
 });
 test('resolved e-mail names the resolver and the reviewer', () => {
   const tk = { ticket_no: 3, title: 'x', project_name: 'P', software: 'Revit', priority: 'Low', problem: 'p' };
@@ -102,9 +102,9 @@ test('reopen: requester, receiver, reviewer and admin', () => {
   assert.ok(!canReopen({ id: 'z', role: 'user' }, t) && !canReopen({ id: 'r', role: 'user' }, { ...t, status: 'Assigned' }));
 });
 
-test('New Skill: a ticket type that works like New Tool (project BIM, BIM Managers only)', () => {
-  assert.ok((TICKET_TYPES as readonly string[]).includes('New Skill')); assert.ok(isBimType('New Tool') && isBimType('New Skill') && !isBimType('Troubleshooting') && !isBimType(''));
-  assert.equal(routeLabel('New Skill'), 'BIM Managers'); assert.equal(validateNew({ project_id: 'p', ticket_type: 'New Skill', software: 'Revit', title: 'Teach Dynamo', problem: 'We need a Dynamo skill course', priority: 'Low', extension: '123' }), null);
+test('Review Family: a ticket type for content review', () => {
+  assert.ok((TICKET_TYPES as readonly string[]).includes('Review Family')); assert.ok(!isBimType('Troubleshooting') && !isBimType('Review Family') && !isBimType(''));
+  assert.match(routeLabel('Review Family'), /BIM Managers and BIM Coordinators/); assert.equal(validateNew({ project_id: 'p', ticket_type: 'Review Family', software: 'Revit', title: 'Review door family', problem: 'Please review the naming and parameters', priority: 'Low', extension: '123' }), null);
 });
 
 test('resolved tickets are visible to everybody, open ones are not; contact details stay private', () => {
@@ -116,6 +116,6 @@ test('resolved tickets are visible to everybody, open ones are not; contact deta
 test('software list and the description hint by ticket type', () => {
   for (const s of ['Plant 3D', 'InfraWorks', 'ArcGIS', 'Revit', 'Other']) assert.ok((SOFTWARE as readonly string[]).includes(s)); assert.equal(SOFTWARE[SOFTWARE.length - 1], 'Other');
   assert.equal(validateNew({ project_id: 'p', ticket_type: 'Troubleshooting', software: 'ArcGIS', title: 'Layer will not load', problem: 'The layer fails to load in ArcGIS', priority: 'Low', extension: '12' }), null);
-  assert.match(problemHint('Troubleshooting'), /what happened.*error message.*trials/i); assert.match(problemHint('New Tool'), /what the tool should do.*why it is needed/i);
-  assert.match(problemHint('New Skill'), /step-by-step process.*execution order.*mandatory requirements.*exceptions.*which tools.*inputs.*deliverables/i); assert.match(problemHint(''), /Select the ticket type/);
+  assert.match(problemHint('Troubleshooting'), /what happened.*error message.*trials/i); assert.match(problemHint('Review Family'), /family or content.*standard/i);
+  assert.match(problemHint(''), /Select the ticket type/);
 });

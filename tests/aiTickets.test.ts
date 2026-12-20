@@ -7,14 +7,14 @@ import { guestApiAllowed } from '../lib/guest.ts';
 const admin = { id: 'a', role: 'admin' }, rd = { id: 'r1', role: 'rd_engineer' }, rd2 = { id: 'r2', role: 'rd_engineer' }, req = { id: 'u1', role: 'viewer' }, other = { id: 'u2', role: 'viewer' };
 const T = (o: Record<string, any> = {}) => ({ status: 'New Submission', requester_id: 'u1', assignee_id: null as string | null, ...o });
 const to = (u: any, t: any) => movesFor(u, t).map((m) => m.to);
-const good = { title: 'AI model audit for Revit', software: 'Autodesk Revit', request_type: 'New Idea', description: 'Audit every Revit model against our standards automatically.', current_workflow: 'We check manually, it takes hours.', proposed_workflow: 'An AI skill reads the model and lists the issues.', expected_outcome: 'A report in minutes.', expected_value: 'Saves 10 hours per project', priority: 'High' };
+const good = { title: 'AI model audit for Revit', software: 'Autodesk Revit', request_type: 'New Tool', description: 'Audit every Revit model against our standards automatically.', current_workflow: 'We check manually, it takes hours.', proposed_workflow: 'An AI skill reads the model and lists the issues.', expected_outcome: 'A report in minutes.', expected_value: 'Saves 10 hours per project', priority: 'High' };
 
 test('a new ticket is validated', () => {
   assert.equal(validateAiNew(good), null);
   const bad = (p: object) => validateAiNew({ ...good, ...p });
   assert.match(bad({ title: 'abc' })!, /title/); assert.equal(bad({ category: 'x' }), null); assert.match(bad({ software: 'Word' })!, /software/);
   assert.match(bad({ software: 'Others' })!, /name of the software/); assert.equal(bad({ software: 'Others', software_other: 'Tekla' }), null);
-  assert.match(bad({ request_type: 'x' })!, /request type/); assert.match(bad({ request_type: 'New Skill' })!, /kind of Skill/); assert.match(bad({ request_type: 'Existing Skill Improvement' })!, /kind of Skill/); assert.equal(bad({ request_type: 'New Skill', skill_kind: 'A new Skill' }), null); assert.equal(bad({ request_type: 'Automation or Integration' }), null);
+  assert.match(bad({ request_type: 'x' })!, /request type/); assert.match(bad({ request_type: 'AI Solution' })!, /kind of Skill/); assert.equal(bad({ request_type: 'AI Solution', skill_kind: 'A new Skill' }), null); assert.equal(bad({ request_type: 'Update BIM Standard' }), null);
   assert.match(bad({ description: 'short' })!, /Describe/); assert.match(bad({ priority: 'Now' })!, /priority/); assert.match(bad({ constraints_text: 'x'.repeat(1001) })!, /too long/);
 });
 test('status moves follow the lifecycle and the roles', () => {
@@ -91,8 +91,8 @@ test('AI Tickets is a tab and general access reaches it only when it is enabled'
 });
 
 test('the category follows the request type', () => {
-  assert.equal(categoryOf('New Skill'), 'MCP Skills Development'); assert.equal(categoryOf('Existing Skill Improvement'), 'MCP Skills Development'); assert.equal(categoryOf('Automation or Integration'), 'BIM Workflow Automation'); assert.equal(categoryOf('New Idea'), 'AI Research and Innovation');
-  assert.equal(kindOf({ ...T(), category: categoryOf('New Skill') }), 'skill');
+  assert.equal(categoryOf('AI Solution'), 'MCP Skills Development'); assert.equal(categoryOf('New Tool'), 'BIM Workflow Automation'); assert.equal(categoryOf('General Idea'), 'AI Research and Innovation'); assert.equal(categoryOf('New Idea'), 'AI Research and Innovation');
+  assert.equal(kindOf({ ...T(), category: categoryOf('AI Solution') }), 'skill');
 });
 test('the progress timeline: colours, current step and the rejected track', () => {
   const at = (status: string, o: any = {}) => timelineOf({ status, ...o });

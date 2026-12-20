@@ -32,9 +32,10 @@ export const NAV_TREE: (NavDef | NavGroupDef)[] = [
     { href: '/mail-stats', label: 'E-mail Statistics', short: 'E-mail Stats', admin: true },   /* the Administrator only: never a tab to give to anybody else */
     { href: '/email-templates', label: 'Emails Template', short: 'Emails Template' },
   ] },
-  { href: '/wishes', label: 'Wish List', short: 'Wish List' },
-  { href: '/troubleshooting', label: 'BIM Ticket', short: 'BIM Ticket' },
-  { href: '/ai-tickets', label: 'AI Tickets', short: 'AI Tickets' },
+  { id: 'bim-tickets', label: 'BIM Tickets', short: 'BIM Tickets', children: [
+    { href: '/troubleshooting', label: 'BIM Support', short: 'BIM Support', tabLabel: 'BIM Support' },
+    { href: '/ai-tickets', label: 'New Idea', short: 'New Idea', tabLabel: 'New Idea' },
+  ] },
 ];
 export const isGroup = (n: NavDef | NavGroupDef): n is NavGroupDef => 'children' in n;
 /** Every page of the menu, in menu order. */

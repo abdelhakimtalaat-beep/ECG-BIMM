@@ -17,8 +17,8 @@ type NavLeaf = { href: string; label: string; short: string; icon: any; admin?: 
 type NavGroup = { id: string; label: string; short: string; icon: any; children: NavLeaf[] };
 /* The menu comes from lib/navTree.ts (shared with the tab lists of read-only users and General access); only the icons live here. */
 const ICONS: Record<string, any> = { '/': LayoutDashboard, '/org': Network, '/projects': FolderKanban, '/projects/clients': Building2, '/projects/map': MapPin, '/process-map': Workflow, '/acc-stats': BarChart3, '/teams': Users, '/proposals': FileText,
-  '/tasks': ListChecks, '/vacations': Plane, '/meetings': CalendarClock, '/evaluation': ClipboardCheck, '/reels': CalendarDays, '/courses': PlayCircle, '/bim-tools': Puzzle, '/ai-tickets': Bot, '/projects/schedule': CalendarRange, '/contacts': Contact, '/mail-stats': Inbox, '/email-templates': Mail, '/wishes': Lightbulb, '/troubleshooting': LifeBuoy };
-const GROUP_ICONS: Record<string, any> = { projects: FolderKanban, bimmers: Users, training: GraduationCap, emails: Mail };
+  '/tasks': ListChecks, '/vacations': Plane, '/meetings': CalendarClock, '/evaluation': ClipboardCheck, '/reels': CalendarDays, '/courses': PlayCircle, '/bim-tools': Puzzle, '/ai-tickets': Lightbulb, '/projects/schedule': CalendarRange, '/contacts': Contact, '/mail-stats': Inbox, '/email-templates': Mail, '/troubleshooting': LifeBuoy };
+const GROUP_ICONS: Record<string, any> = { projects: FolderKanban, bimmers: Users, training: GraduationCap, emails: Mail, 'bim-tickets': LifeBuoy };
 const leafOf = (n: NavDef): NavLeaf & { admin?: boolean } => ({ href: n.href, label: n.label, short: n.short, icon: ICONS[n.href] ?? FileText, admin: n.admin });
 const NAV: (NavLeaf | NavGroup)[] = NAV_TREE.map((n) => (isGroup(n) ? { id: n.id, label: n.label, short: n.short, icon: GROUP_ICONS[n.id] ?? FolderKanban, children: n.children.map(leafOf) } : leafOf(n)));
 

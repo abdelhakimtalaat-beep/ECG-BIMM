@@ -22,8 +22,8 @@ export default function AiTicketsPage() {
   const pages = PAGES.filter(([, , who]) => who === 'all' || (who === 'rd' && rd) || (who === 'admin' && admin));
   const go = (p: string, b?: string) => { setPage(p); if (b) setBucket(b); };
   return (<div>
-    <PageHeader title="AI Tickets" subtitle="Ask the BIM R&D team for AI integrations, MCP Skills, workflow automation and research. Everything is tracked here from your idea to the released solution." />
-    <nav className="mb-4 flex flex-wrap gap-1 border-b border-slate-200" role="tablist" aria-label="AI Tickets sections">{pages.map(([k, l]) => <button key={k} role="tab" aria-selected={page === k} onClick={() => setPage(k)} className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${page === k ? 'border-brand-600 text-brand-800' : 'border-transparent text-slate-600 hover:text-brand-700'}`}>{l}</button>)}</nav>
+    <PageHeader title="New Idea" subtitle="Ask the BIM R&D team for AI integrations, MCP Skills, workflow automation and research. Everything is tracked here from your idea to the released solution." />
+    <nav className="mb-4 flex flex-wrap gap-1 border-b border-slate-200" role="tablist" aria-label="New Idea sections">{pages.map(([k, l]) => <button key={k} role="tab" aria-selected={page === k} onClick={() => setPage(k)} className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${page === k ? 'border-brand-600 text-brand-800' : 'border-transparent text-slate-600 hover:text-brand-700'}`}>{l}</button>)}</nav>
     {!rows ? <Spinner /> : <>
       {page === 'dashboard' && <Dashboard ctx={ctx} go={go} />}
       {page === 'submit' && <SubmitForm rows={ctx.rows} onCreated={async (id) => { await reload(); setPage('mine'); setOpenId(id); }} />}
