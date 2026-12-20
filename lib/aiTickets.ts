@@ -145,9 +145,11 @@ export function validateAiNew(b: Partial<NewAi>): string | null {
   if (SKILL_TYPES.includes(s(b.request_type)) && !one(AI_SKILL_KINDS, b.skill_kind)) return 'Select what kind of Skill request this is';
   if (s(b.description).length < 20) return 'Describe the request (at least 20 characters)';
   if (s(b.request_type) !== 'General Idea') {   /* General Idea entries can be short; the other types need the full picture */
-    if (s(b.current_workflow).length < 10) return 'Describe the current workflow or the existing problem';
-    if (s(b.proposed_workflow).length < 10) return 'Describe the AI-assisted workflow you propose'; if (s(b.expected_outcome).length < 10) return 'Describe the expected outcome';
-    if (s(b.expected_value).length < 5) return 'Describe the expected value or quality improvement';
+    const std = s(b.request_type) === 'Update BIM Standard', tool = s(b.request_type) === 'New Tool';   /* wording follows the form labels of each type (lib/aiTypeGuide.ts) */
+    if (s(b.current_workflow).length < 10) return std ? 'Describe the current rule and the issue' : 'Describe the current workflow or the existing problem';
+    if (s(b.proposed_workflow).length < 10) return std ? 'Describe the proposed change' : tool ? 'Describe how the proposed tool should behave' : 'Describe the AI-assisted workflow you propose';
+    if (s(b.expected_outcome).length < 10) return std ? 'List the documents and templates affected' : tool ? 'Describe the expected output' : 'Describe the expected outcome';
+    if (s(b.expected_value).length < 5) return std ? 'Give the reason and the benefit of the change' : tool ? 'Describe the expected value or time saved' : 'Describe the expected value or quality improvement';
   }
   if (!one(AI_PRIORITIES, b.priority)) return 'Select the priority';
   for (const [k, max] of Object.entries(LIMITS)) if (s((b as any)[k]).length > max) return `"${k.replace(/_/g, ' ')}" is too long (at most ${max} characters)`;

@@ -7,16 +7,9 @@ import { useProfile } from '@/components/profile';
 import { useApp } from '@/components/store';
 import { api } from '@/lib/client';
 import { AI_FILE_KINDS, AI_PRIORITIES, AI_PROJECT, AI_REQUEST_TYPES, AI_SKILL_KINDS, AI_SOFTWARE, SKILL_TYPES, aiNo, matches, safeUrl, validateAiNew } from '@/lib/aiTickets';
+import { typeGuide } from '@/lib/aiTypeGuide';
 import { checkFile, sendFile, sizeText, type Row } from './shared';
 
-const HELP = {
-  title: 'A short name for the request, for example "Audit Revit models against company standards"',
-  description: 'What do you need? Write it as you would explain it to a colleague. No technical or AI knowledge is needed.',
-  current: 'How is it done today, or what is the problem? How long does it take, and who does it?',
-  proposed: 'How would you like AI to help? Describe the steps you imagine.',
-  outcome: 'What should you get at the end? For example a report, a model change, a document.',
-  value: 'Time saved, fewer mistakes, better quality... Numbers help (for example "2 hours per drawing set").',
-};
 type Att = { key: string; file?: File; url?: string; kind: string };
 const dim = 'cursor-not-allowed bg-slate-100 text-slate-500 opacity-70';
 
@@ -31,7 +24,7 @@ export function SubmitForm({ rows, onCreated }: { rows: Row[]; onCreated: (id: s
   const p = ps?.profile; const filled = !!ps?.complete;
   /* "Has it already been asked?": while the title is typed, similar tickets and solutions of the repository are listed */
   const similar = useMemo(() => (f.title.trim().length < 4 ? [] : repo.filter((x) => matches(x, f.title)).slice(0, 5)), [repo, f.title]);
-  const isSkill = SKILL_TYPES.includes(f.request_type); const isIdea = f.request_type === 'General Idea';
+  const isSkill = SKILL_TYPES.includes(f.request_type); const g = typeGuide(f.request_type);
   const info: [string, string][] = [['Project', AI_PROJECT], ['Requester name', (filled && p?.full_name) || me.full_name || ''], ['Requester e-mail', me.email], ['Business Unit', filled ? p!.business_unit : ''], ['Discipline (Department)', filled ? p!.department : ''], ['Position', filled ? p!.position : ''], ['Ext. No.', filled ? p!.ext : ''], ['Mobile No.', filled ? p!.mobile ?? '' : ''], ['Graduation year', filled ? String(p!.graduation_year ?? '') : '']];
   const addFiles = (fl: FileList | null) => { const ok: Att[] = []; for (const x of [...(fl ?? [])]) { const m = checkFile(x); if (m) toast(m, 'err'); else ok.push({ key: Math.random().toString(36).slice(2), file: x, kind: /^image\//.test(x.type) ? 'attachment' : 'sample' }); } setAtts((a) => [...a, ...ok].slice(0, 15)); };
   const addLink = () => { const u = safeUrl(link); if (!u) { toast('The link must start with http:// or https://', 'err'); return; } setAtts((a) => [...a, { key: Math.random().toString(36).slice(2), url: u, kind: linkKind }].slice(0, 15)); setLink(''); };
@@ -45,7 +38,7 @@ export function SubmitForm({ rows, onCreated }: { rows: Row[]; onCreated: (id: s
       onCreated(id);
     } catch (e: any) { toast(e.message, 'err'); setBusy(false); }
   };
-  const area = (k: keyof typeof HELP | string, key: string, label: string, hint: string, min = 'min-h-[88px]') => <Field label={label}><textarea className={`input ${min}`} value={f[key]} onChange={(e) => set(key, e.target.value)} placeholder={hint} /></Field>;
+  const area = (key: string, fl: { label: string; hint: string }, min = 'min-h-[88px]') => <Field label={fl.label}><textarea className={`input ${min}`} value={f[key]} onChange={(e) => set(key, e.target.value)} placeholder={fl.hint} /></Field>;
   return (<div className="mx-auto max-w-4xl space-y-5">
     {ps && !ps.complete && <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">Your profile is not complete, so your details below are empty. <Link href="/profile?back=/ai-tickets" className="font-semibold underline">Complete my profile</Link> to have them filled in automatically.</div>}
     <section className="card p-4"><h2 className="mb-3 text-sm font-semibold text-brand-900">Requester</h2>
@@ -53,7 +46,7 @@ export function SubmitForm({ rows, onCreated }: { rows: Row[]; onCreated: (id: s
       <p className="mt-2 text-xs text-slate-500">These details come from your profile and cannot be changed here. <Link href="/profile?back=/ai-tickets" className="underline">Edit my profile</Link></p></section>
 
     <section className="card space-y-3 p-4"><h2 className="text-sm font-semibold text-brand-900">1. What do you need?</h2>
-      <Field label="Ticket title *" hint={HELP.title}><input className="input" value={f.title} maxLength={150} onChange={(e) => set('title', e.target.value)} /></Field>
+      <Field label="Ticket title *" hint={g.title}><input className="input" value={f.title} maxLength={150} onChange={(e) => set('title', e.target.value)} /></Field>
       {similar.length > 0 && <div className="rounded-lg border border-brand-200 bg-brand-50/50 p-3 text-sm" role="status"><p className="mb-1 flex items-center gap-1.5 font-semibold text-brand-900"><Search size={14} />Maybe it already exists. Please check before you send:</p>
         <ul className="space-y-1">{similar.map((x) => <li key={x.id} className="flex flex-wrap items-center gap-2"><span className="font-mono text-xs text-slate-500">{aiNo(x.ticket_no)}</span><span>{x.title}</span><Badge tone="blue">{x.stage}</Badge></li>)}</ul>
         <p className="mt-1 text-xs text-slate-600">Approved requests can be voted on in the repository. Send a new request only if yours is different.</p></div>}
@@ -64,26 +57,27 @@ export function SubmitForm({ rows, onCreated }: { rows: Row[]; onCreated: (id: s
         {f.software === 'Others' && <Field label="Priority *"><select className="input" value={f.priority} onChange={(e) => set('priority', e.target.value)}>{AI_PRIORITIES.map((c) => <option key={c}>{c}</option>)}</select></Field>}
         {isSkill && <Field label="What kind of Skill request is it? *"><select className="input" value={f.skill_kind} onChange={(e) => set('skill_kind', e.target.value)}><option value="">— select —</option>{AI_SKILL_KINDS.map((c) => <option key={c}>{c}</option>)}</select></Field>}
       </div>
-      {area('description', 'description', 'Request description *', HELP.description)}</section>
+      {f.request_type && <p role="note" className="rounded-lg bg-brand-50/60 px-3 py-2 text-xs text-brand-900">{g.intro}</p>}
+      {area('description', g.description)}</section>
 
-    <section className="card space-y-3 p-4"><h2 className="text-sm font-semibold text-brand-900">2. Workflow</h2>
-      {area('current', 'current_workflow', 'Current workflow / existing problem *', HELP.current)}{area('proposed', 'proposed_workflow', 'Proposed AI-assisted workflow *', HELP.proposed)}
-      <div className="grid gap-3 sm:grid-cols-2">{area('outcome', 'expected_outcome', 'Expected outcome *', HELP.outcome, 'min-h-[72px]')}{area('value', 'expected_value', 'Expected value / quality improvement *', HELP.value, 'min-h-[72px]')}</div></section>
+    <section className="card space-y-3 p-4"><h2 className="text-sm font-semibold text-brand-900">{g.workflowTitle}</h2>
+      {area('current_workflow', g.current)}{area('proposed_workflow', g.proposed)}
+      <div className="grid gap-3 sm:grid-cols-2">{area('expected_outcome', g.outcome, 'min-h-[72px]')}{area('expected_value', g.value, 'min-h-[72px]')}</div></section>
 
-    <section className="card space-y-3 p-4"><div className="flex items-center justify-between"><h2 className="text-sm font-semibold text-brand-900">3. Attachments</h2><span className="text-xs text-slate-500">Screenshots, sample files, reference documents, videos (optional)</span></div>
+    <section className="card space-y-3 p-4"><div className="flex items-center justify-between"><h2 className="text-sm font-semibold text-brand-900">3. Attachments</h2><span className="text-xs text-slate-500">{g.attach}</span></div>
       <div className="flex flex-wrap items-center gap-2"><input ref={fileRef} type="file" multiple className="hidden" onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} /><button type="button" className="btn-secondary btn-sm" onClick={() => fileRef.current?.click()}><FileUp size={14} />Add files (up to 4 MB each)</button></div>
       <div className="flex flex-wrap items-end gap-2"><div className="min-w-[14rem] flex-1"><input className="input" dir="ltr" placeholder="https:// link to a video, a big file or a document" value={link} onChange={(e) => setLink(e.target.value)} aria-label="Link" /></div>
         <select className="input w-40" value={linkKind} onChange={(e) => setLinkKind(e.target.value)} aria-label="Link type">{AI_FILE_KINDS.filter((k) => k !== 'result' && k !== 'document').map((k) => <option key={k}>{k}</option>)}</select><button type="button" className="btn-secondary btn-sm" onClick={addLink}><Link2 size={14} />Add link</button></div>
       {atts.length > 0 && <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 text-sm">{atts.map((a) => <li key={a.key} className="flex items-center gap-2 px-3 py-1.5"><span className="min-w-0 flex-1 truncate">{a.file ? `${a.file.name} (${sizeText(a.file.size)})` : a.url}</span>
         <select className="input w-32 py-1 text-xs" value={a.kind} aria-label="File type" onChange={(e) => setAtts((x) => x.map((y) => (y.key === a.key ? { ...y, kind: e.target.value } : y)))}>{AI_FILE_KINDS.filter((k) => k !== 'result' && k !== 'document').map((k) => <option key={k}>{k}</option>)}</select>
         <button type="button" className="btn-ghost btn-sm" aria-label="Remove" onClick={() => setAtts((x) => x.filter((y) => y.key !== a.key))}><Trash2 size={14} /></button></li>)}</ul>}
-      <p className="text-xs text-amber-700">Do not attach files that are confidential beyond the company. Tickets are never sent to an outside AI service.</p></section>
+      <p className="text-xs text-amber-700">Do not attach files that are confidential beyond the company. Tickets are never sent to an outside AI service.</p>{g.checkFirst && <p className="text-xs text-amber-700">{g.checkFirst}</p>}</section>
 
     <section className="card p-4"><button type="button" className="flex w-full items-center justify-between text-left text-sm font-semibold text-brand-900" onClick={() => setTech(!tech)} aria-expanded={tech}><span>4. Additional details (optional)</span><span className="btn-ghost btn-sm">{tech ? 'Hide' : <><Plus size={14} />Show</>}</span></button>
-      {tech && <div className="mt-3 grid gap-3 sm:grid-cols-2"><Field label="Software version"><input className="input" value={f.software_version} maxLength={80} onChange={(e) => set('software_version', e.target.value)} placeholder="e.g. Revit 2025" /></Field>
-        <Field label="Existing AI tools or MCP Skills involved"><input className="input" value={f.existing_tools} maxLength={1000} onChange={(e) => set('existing_tools', e.target.value)} /></Field>
-        <Field label="Reference standards or company documents"><input className="input" value={f.reference_standards} maxLength={1000} onChange={(e) => set('reference_standards', e.target.value)} placeholder="BEP, EIR, company standard..." /></Field>
-        <div className="sm:col-span-2"><Field label="Additional technical constraints"><textarea className="input min-h-[60px]" value={f.constraints_text} maxLength={1000} onChange={(e) => set('constraints_text', e.target.value)} /></Field></div></div>}</section>
+      {tech && <div className="mt-3 grid gap-3 sm:grid-cols-2"><Field label={g.details.version.label}><input className="input" value={f.software_version} maxLength={80} onChange={(e) => set('software_version', e.target.value)} placeholder={g.details.version.hint} /></Field>
+        {g.details.tools && <Field label={g.details.tools.label}><input className="input" value={f.existing_tools} maxLength={1000} onChange={(e) => set('existing_tools', e.target.value)} placeholder={g.details.tools.hint} /></Field>}
+        <Field label={g.details.standards.label}><input className="input" value={f.reference_standards} maxLength={1000} onChange={(e) => set('reference_standards', e.target.value)} placeholder={g.details.standards.hint} /></Field>
+        <div className="sm:col-span-2"><Field label={g.details.constraints.label}><textarea className="input min-h-[60px]" value={f.constraints_text} maxLength={1000} onChange={(e) => set('constraints_text', e.target.value)} placeholder={g.details.constraints.hint} /></Field></div></div>}</section>
 
     <div className="flex items-center justify-end gap-3"><p className="text-xs text-slate-500">Fields marked * are required.</p><button className="btn-primary" disabled={busy} onClick={submit}>{busy ? 'Sending…' : 'Submit request'}</button></div>
   </div>);

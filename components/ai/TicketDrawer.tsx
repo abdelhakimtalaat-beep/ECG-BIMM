@@ -8,6 +8,7 @@ import { api, fmtDate, fmtDateTime as fmtDT, todayLocal } from '@/lib/client';
 /** The shared formatter wants a Date; the API sends ISO text. */
 const fmtDateTime = (s: string | Date | null | undefined) => { const d = s ? new Date(s) : null; return d && !Number.isNaN(d.getTime()) ? fmtDT(d) : '—'; };
 import { ACTION_NEEDED, AI_FEASIBILITY, AI_FILE_KINDS, AI_METHODS, SPECIAL_STATUSES, aiNo, isOverdue, safeUrl, votable, type Move } from '@/lib/aiTickets';
+import { drawerLabels, typeGuide } from '@/lib/aiTypeGuide';
 import { PriorityPill, StatusPill, Timeline, checkFile, sendFile, sizeText, type Ctx } from './shared';
 
 interface Detail { ticket: any; comments: any[]; events: any[]; files: any[]; voted: boolean; stage: string | null; moves: Move[]; can: Record<string, boolean> }
@@ -20,7 +21,7 @@ export function TicketDrawer({ id, ctx, onClose }: { id: string; ctx: Ctx; onClo
   useEffect(() => { load().catch((e) => { toast(e.message, 'err'); onClose(); }); }, [load]);   // eslint-disable-line react-hooks/exhaustive-deps
   const run = async (body: any, ok: string, then?: () => void): Promise<boolean> => { setBusy(true); try { await api(`/api/ai-tickets/${id}`, { method: 'PATCH', body }); toast(ok); await load(); await ctx.reload(); then?.(); return true; } catch (e: any) { toast(e.message, 'err'); return false; } finally { setBusy(false); } };
   if (!d) return <Drawer open onClose={onClose} title="Ticket" width="max-w-3xl"><Spinner /></Drawer>;
-  const t = d.ticket; const can = d.can; const today = todayLocal(); const rd = can.rd;
+  const t = d.ticket; const can = d.can; const today = todayLocal(); const rd = can.rd; const tg = typeGuide(t.request_type); const dl = drawerLabels(t.request_type);
   return (<Drawer open onClose={onClose} title={`${aiNo(t.ticket_no)} · ${t.title}`} width="max-w-3xl">
     <div className="flex flex-wrap items-center gap-2"><StatusPill s={t.status} /><PriorityPill p={t.priority} />{d.stage && <Badge tone="blue">{d.stage}</Badge>}{isOverdue(t, today) && <Badge tone="red">Overdue</Badge>}{t.deprecated_at && <Badge tone="gray">Deprecated</Badge>}{t.is_sample && <Badge>Sample ticket</Badge>}
       {votable(t) && <button className={`btn-sm ml-auto ${d.voted ? 'btn-primary' : 'btn-secondary'}`} disabled={busy} onClick={() => run({ action: 'vote', on: !d.voted }, d.voted ? 'Vote removed' : 'Thanks for your vote')}><ThumbsUp size={14} />{d.voted ? 'Voted' : 'Vote'} ({t.votes})</button>}</div>
@@ -31,8 +32,8 @@ export function TicketDrawer({ id, ctx, onClose }: { id: string; ctx: Ctx; onClo
       <Row2 k="Project" v={t.project_name} /><Row2 k="Request type" v={t.request_type} /><Row2 k="Skill request" v={t.skill_kind} /><Row2 k="Software" v={t.software === 'Others' && t.software_other ? `Others: ${t.software_other}` : t.software} />
       <Row2 k="Assigned engineer" v={t.assignee_name ?? 'Not assigned yet'} /><Row2 k="Submitted" v={fmtDateTime(t.created_at)} /><Row2 k="Expected delivery" v={t.eval_delivery_date ? fmtDate(t.eval_delivery_date) : null} />
       <Row2 k="Development progress" v={t.progress ? `${t.progress}%` : null} /></dl>
-      {[['Description', t.description], ['Current workflow / problem', t.current_workflow], ['Proposed AI-assisted workflow', t.proposed_workflow], ['Expected outcome', t.expected_outcome], ['Expected value', t.expected_value]].map(([k, v]) => <div key={k} className="mt-2 rounded-lg bg-slate-50 p-2.5"><p className="label">{k}</p><p className="whitespace-pre-wrap text-sm">{v}</p></div>)}
-      {[t.software_version, t.existing_tools, t.reference_standards, t.constraints_text].some(Boolean) && <dl className="mt-2 border-t border-slate-100 pt-2"><Row2 k="Software version" v={t.software_version} /><Row2 k="Existing AI tools / Skills" v={t.existing_tools} /><Row2 k="Reference standards" v={t.reference_standards} /><Row2 k="Technical constraints" v={t.constraints_text} /></dl>}
+      {[[dl.description, t.description], [dl.current, t.current_workflow], [dl.proposed, t.proposed_workflow], [dl.outcome, t.expected_outcome], [dl.value, t.expected_value]].filter(([, v]) => v).map(([k, v]) => <div key={k} className="mt-2 rounded-lg bg-slate-50 p-2.5"><p className="label">{k}</p><p className="whitespace-pre-wrap text-sm">{v}</p></div>)}
+      {[t.software_version, t.existing_tools, t.reference_standards, t.constraints_text].some(Boolean) && <dl className="mt-2 border-t border-slate-100 pt-2"><Row2 k="Software version" v={t.software_version} /><Row2 k={tg.details.tools?.label ?? 'Existing tools'} v={t.existing_tools} /><Row2 k={tg.details.standards.label} v={t.reference_standards} /><Row2 k={tg.details.constraints.label} v={t.constraints_text} /></dl>}
     </Sec>
     <Sec title="Requester"><dl><Row2 k="Name" v={t.requester_name} /><Row2 k="E-mail" v={t.requester_email} /><Row2 k="Business Unit" v={t.requester_business_unit} /><Row2 k="Discipline" v={t.requester_department} /><Row2 k="Position" v={t.requester_position} /><Row2 k="Ext. No." v={t.requester_ext} /><Row2 k="Mobile No." v={t.requester_mobile} /><Row2 k="Graduation year" v={t.requester_graduation_year} /></dl></Sec>
 
