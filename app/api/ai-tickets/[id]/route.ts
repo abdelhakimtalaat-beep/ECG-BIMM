@@ -5,7 +5,7 @@ import { audit, one, q, tx } from '@/lib/db';
 import { later } from '@/lib/notify';
 import { requireProfile } from '@/lib/profileServer';
 import { AI_FILE_KINDS, AI_PRIORITIES, aiNo, canComment, canManage, canSeeFull, checkMove, cleanEval, cleanRelease, decisionOf, isAdminA, isRd, movesFor, noteKind, safeUrl, stageOf, votable } from '@/lib/aiTickets';
-import { aiEvent, loadAi, mailAi, mailAll, team } from '@/lib/aiTicketsServer';
+import { aiEvent, aiWatchersOf, loadAi, mailAi, mailAiWatchers, mailAll, team } from '@/lib/aiTicketsServer';
 
 export const dynamic = 'force-dynamic';
 const uuid = z.string().uuid();
@@ -23,7 +23,7 @@ const act = z.discriminatedUnion('action', [
   z.object({ action: z.literal('remove_file'), file_id: uuid }),
 ]);
 const HIDDEN_FROM_REQUESTER = ['eval_assessment', 'eval_impact', 'eval_users', 'eval_compat_bim', 'eval_compat_mcp', 'eval_security', 'eval_existing', 'eval_approach', 'eval_effort_days', 'eval_dependencies', 'eval_standard', 'eval_feasibility', 'eval_by', 'eval_at', 'deploy_approved_by', 'deploy_approved_at', 'is_sample'];
-const mailRow = (t: any) => ({ id: t.id, ticket_no: t.ticket_no, title: t.title, category: t.category, software: t.software, priority: t.priority });
+const mailRow = (t: any) => ({ id: t.id, ticket_no: t.ticket_no, title: t.title, category: t.category, request_type: t.request_type, software: t.software, priority: t.priority });
 const userOf = (id: string | null) => (id ? one<{ id: string; email: string; name: string }>(`select u.id,u.email,coalesce(e.name,u.full_name,u.email) as name from users u left join employees e on lower(e.email)=lower(u.email) where u.id=$1 and u.active`, [id]) : Promise.resolve(null));
 
 /** One ticket with its conversation, files and history. The requester never receives internal notes, internal files, internal history or the technical evaluation. */
@@ -39,6 +39,7 @@ export async function GET(_: Request, ctx: { params: Promise<{ id: string }> }) 
       one(`select 1 x from ai_ticket_votes where ticket_id=$1 and user_id=$2`, [id, me.id]),
     ]);
     const ticket: any = { ...t }; if (!rd) for (const k of HIDDEN_FROM_REQUESTER) delete ticket[k];
+    ticket.watchers = rd || t.requester_id === me.id ? await aiWatchersOf(id) : [];
     const manage = canManage(me, t); const admin = isAdminA(me); const mine = t.requester_id === me.id;
     return ok({ ticket, comments, events, files, voted: !!voted, stage: stageOf(t), moves: movesFor(me, t),
       can: { manage, rd, admin, internal: rd, comment: canComment(me, t), assign: admin || (me.role === 'rd_engineer' && (!t.assignee_id || t.assignee_id === me.id)), priority: rd, evaluate: manage, release_info: manage && t.status !== 'Closed', deprecate: admin && ['Released Company Solutions'].includes(stageOf(t) ?? ''), own: mine } });
@@ -91,9 +92,11 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
         });
         later(async () => {
           const m = { kind: 'status' as const, to: b.to, by: who, note };
-          if (move.by === 'requester') { const a = await userOf(t0.assignee_id); await (a ? mailAi(a, mr, m) : mailAll(await team(), mr, m)); return; }
+          const w = { kind: 'watch' as const, to: b.to, by: who }; const known = [me.email, t0.requester_email];   /* the watchers follow every status change (never the people who get their own e-mail) */
+          if (move.by === 'requester') { const a = await userOf(t0.assignee_id); await (a ? mailAi(a, mr, m) : mailAll(await team(), mr, m)); await mailAiWatchers(id, mr, w, known); return; }
           if (!mine) await mailAi({ email: t0.requester_email, name: t0.requester_name }, mr, m);
           const a = await userOf(t0.assignee_id); if (a && a.id !== me.id) await mailAi(a, mr, m);   /* an Administrator's decision also reaches the engineer */
+          await mailAiWatchers(id, mr, w, known);
         });
         return ok();
       }

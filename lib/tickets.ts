@@ -3,7 +3,7 @@
 //   The engineer solves it (final solution = text + image) or hands it to a colleague from the org chart -> Answered = waiting for review
 //   -> (a reviewer edits and confirms) Resolved + e-mail to the requester.   A reviewer may return a solution to the engineer.
 //   When nobody can be found automatically the ticket stays New and the Administrator transfers it.
-export const SOFTWARE = ['Revit', 'Civil 3D', 'Navisworks', 'Autodesk Forma', 'AutoCAD', 'Plant 3D', 'InfraWorks', 'ArcGIS', 'Other'] as const;
+export const SOFTWARE = ['Revit', 'Civil 3D', 'Navisworks', 'Autodesk Forma', 'AutoCAD', 'Plant 3D', 'InfraWorks', 'ArcGIS', 'N/A', 'Other'] as const;
 /** What to write in the description box, by ticket type (shown as the hint inside the box). */
 export const problemHint = (type: string): string => type === 'Troubleshooting' ? 'What happened, what you expected, any error message, and any trials you made to solve it'
   : type === 'Review Family' ? 'Which family or content to review, which standard or checklist to apply, and any specific concerns (naming, parameters, LOD, performance)'

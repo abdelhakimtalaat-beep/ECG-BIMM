@@ -39,8 +39,8 @@ export function Empty({ title, hint, action }: { title: string; hint?: string; a
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: React.ReactNode }) {
   return <div className="mb-5 flex flex-wrap items-end justify-between gap-3"><div><h1 className="text-2xl font-semibold text-brand-900">{title}</h1>{subtitle && <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p>}</div><div className="no-print flex flex-wrap gap-2">{actions}</div></div>;
 }
-export function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
-  return <label className="block"><span className="label">{label}</span>{children}{hint && <span className="mt-1 block text-xs text-slate-500">{hint}</span>}</label>;
+export function Field({ label, children, hint, error }: { label: string; children: React.ReactNode; hint?: string; error?: boolean }) {
+  return <label className="block"><span className={error ? 'label !text-red-600' : 'label'}>{label}</span>{children}{hint && <span className="mt-1 block text-xs text-slate-500">{hint}</span>}</label>;
 }
 export function Tip({ text, children }: { text: string; children: React.ReactNode }) { return <span title={text} className="cursor-help underline decoration-dotted decoration-slate-400 underline-offset-2">{children}</span>; }
 

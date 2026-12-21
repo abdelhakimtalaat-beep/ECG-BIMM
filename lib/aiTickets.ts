@@ -2,7 +2,7 @@
 // Roles: every employee is a requester. R&D BIM Engineers (portal role rd_engineer) and the Administrator (BIM Management) run the tickets.
 export const AI_PROJECT = 'BIM – R&D';
 export const AI_CATEGORIES = ['AI Integration into BIM Software', 'MCP Skills Development', 'BIM Workflow Automation', 'AI Research and Innovation', 'Existing AI Solution Issue / Improvement'] as const;
-export const AI_SOFTWARE = ['Autodesk Revit', 'Autodesk Navisworks', 'Autodesk Civil 3D', 'Autodesk AutoCAD', 'Autodesk Forma (ACC)', 'Autodesk Robot Structural Analysis', 'Autodesk InfraWorks', 'Autodesk Plant 3D', 'Etabs', 'ArcGIS', 'Others'] as const;
+export const AI_SOFTWARE = ['Autodesk Revit', 'Autodesk Navisworks', 'Autodesk Civil 3D', 'Autodesk AutoCAD', 'Autodesk Forma (ACC)', 'Autodesk Robot Structural Analysis', 'Autodesk InfraWorks', 'Autodesk Plant 3D', 'Etabs', 'ArcGIS', 'N/A', 'Others'] as const;
 export const AI_REQUEST_TYPES = ['New Tool', 'AI Solution', 'Update BIM Standard', 'General Idea'] as const;
 export const AI_SKILL_KINDS = ['A new Skill', 'An enhancement to an existing Skill', 'A correction to an existing Skill', 'An integration between multiple Skills', 'A request to connect a Skill with a new MCP Tool or software API'] as const;
 export const AI_PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'] as const;
@@ -155,6 +155,17 @@ export function validateAiNew(b: Partial<NewAi>): string | null {
   for (const [k, max] of Object.entries(LIMITS)) if (s((b as any)[k]).length > max) return `"${k.replace(/_/g, ' ')}" is too long (at most ${max} characters)`;
   return null;
 }
+/** The fields of a new request that are missing or too short, to highlight them in the form (same rules as validateAiNew, in form order). */
+export function missingKeys(b: Partial<NewAi>): string[] {
+  const out: string[] = []; const len = (k: string, n: number) => { if (s((b as any)[k]).length < n) out.push(k); };
+  len('title', 5); if (!AI_REQUEST_TYPES.includes(s(b.request_type) as any)) out.push('request_type'); if (!AI_SOFTWARE.includes(s(b.software) as any)) out.push('software');
+  else if (s(b.software) === 'Others') len('software_other', 2);
+  if (SKILL_TYPES.includes(s(b.request_type)) && !AI_SKILL_KINDS.includes(s(b.skill_kind) as any)) out.push('skill_kind');
+  len('description', 20);
+  if (s(b.request_type) !== 'General Idea') { len('current_workflow', 10); len('proposed_workflow', 10); len('expected_outcome', 10); len('expected_value', 5); }
+  if (!AI_PRIORITIES.includes(s(b.priority) as any)) out.push('priority');
+  return out;
+}
 /** Evaluation record fields the R&D engineer may save. Returns the clean values, or the message to show. */
 export function cleanEval(b: any): { ok: boolean; v?: Record<string, any>; error?: string } {
   const txt = (k: string, max = 4000) => { const x = s(b?.[k]); return x.length > max ? null : x || null; };
@@ -243,19 +254,21 @@ export function timelineOf(t: { status: string; resume_status?: string | null; r
 }
 
 /* ------------------------------------------------------------ e-mail texts */
-type MailT = { ticket_no: number | string; title: string; category: string; software: string; priority: string };
+type MailT = { ticket_no: number | string; title: string; category: string; software: string; priority: string; request_type?: string | null };
 export type AiMail =
-  | { kind: 'received' } | { kind: 'new'; by: string } | { kind: 'assigned'; by: string }
+  | { kind: 'received' } | { kind: 'new'; by: string } | { kind: 'assigned'; by: string } | { kind: 'watching'; by: string } | { kind: 'watch'; to: string; by: string }
   | { kind: 'status'; to: string; by: string; note?: string | null } | { kind: 'reply'; by: string; body: string; toRequester: boolean };
-const brief = (t: MailT) => [`Ticket: ${aiNo(t.ticket_no)} - ${t.title}`, `Category: ${t.category}`, `Software: ${t.software}`, `Priority: ${t.priority}`];
+const brief = (t: MailT) => [`Ticket: ${aiNo(t.ticket_no)} - ${t.title}`, `Type: ${t.request_type || t.category}`, `Software: ${t.software}`, `Priority: ${t.priority}`];
 /** Subject and text of each e-mail of the AI ticket workflow. Internal R&D notes are never put in any e-mail. */
 export function aiMessage(t: MailT, m: AiMail, name: string, link: string | null): { subject: string; text: string } {
-  const no = aiNo(t.ticket_no); const open = link ? ['', `Open it in the portal: ${link}`] : []; const hi = [`Hello ${name},`, '']; const sig = ['', 'ECG BIM Department - AI Tickets'];
+  const no = aiNo(t.ticket_no); const open = link ? ['', `Open it in the portal: ${link}`] : []; const hi = [`Hello ${name},`, '']; const sig = ['', 'ECG BIM Department - New Idea'];
   switch (m.kind) {
-    case 'received': return { subject: `[${no}] We received your AI request: ${t.title}`, text: [...hi, 'We received your AI request. A BIM R&D engineer will review it and you will get an e-mail whenever the status changes or we need something from you.', '', ...brief(t), ...open, ...sig].join('\n') };
-    case 'new': return { subject: `[${no}] New AI request (${t.priority}): ${t.title}`, text: [...hi, `${m.by} submitted a new AI request. It is waiting for review and an engineer.`, '', ...brief(t), ...open, ...sig].join('\n') };
-    case 'assigned': return { subject: `[${no}] AI ticket assigned to you (${t.priority}): ${t.title}`, text: [...hi, `${m.by} assigned this AI ticket to you.`, '', ...brief(t), ...open, ...sig].join('\n') };
-    case 'status': { const need = ACTION_NEEDED[m.to]; return { subject: `[${no}] ${need ? 'Action required - ' : ''}${m.to}: ${t.title}`, text: [...hi, `The status of your AI ticket changed to: ${m.to} (by ${m.by}).`, ...(m.note ? ['', m.note] : []), ...(need ? ['', need] : []), '', ...brief(t), ...open, ...sig].join('\n') }; }
+    case 'received': return { subject: `[${no}] We received your New Idea Request: ${t.title}`, text: [...hi, 'We received your New Idea Request. A BIM R&D engineer will review it and you will get an e-mail whenever the status changes or we need something from you.', '', ...brief(t), ...open, ...sig].join('\n') };
+    case 'new': return { subject: `[${no}] New Idea Request (${t.priority}): ${t.title}`, text: [...hi, `${m.by} submitted a new idea request. It is waiting for review and an engineer.`, '', ...brief(t), ...open, ...sig].join('\n') };
+    case 'assigned': return { subject: `[${no}] New Idea Request assigned to you (${t.priority}): ${t.title}`, text: [...hi, `${m.by} assigned this New Idea Request to you.`, '', ...brief(t), ...open, ...sig].join('\n') };
+    case 'watching': return { subject: `[${no}] You are following a New Idea Request: ${t.title}`, text: [...hi, `${m.by} added you as a watcher of this New Idea Request. You will get an e-mail whenever its status changes.`, '', ...brief(t), ...open, ...sig].join('\n') };
+    case 'watch': return { subject: `[${no}] ${m.to}: ${t.title}`, text: [...hi, `The status of the New Idea Request you are following changed to: ${m.to} (by ${m.by}).`, '', ...brief(t), ...open, ...sig].join('\n') };
+    case 'status': { const need = ACTION_NEEDED[m.to]; return { subject: `[${no}] ${need ? 'Action required - ' : ''}${m.to}: ${t.title}`, text: [...hi, `The status of your New Idea Request changed to: ${m.to} (by ${m.by}).`, ...(m.note ? ['', m.note] : []), ...(need ? ['', need] : []), '', ...brief(t), ...open, ...sig].join('\n') }; }
     case 'reply': return { subject: `[${no}] ${m.toRequester ? 'New message from the BIM R&D team' : 'The requester replied'}: ${t.title}`, text: [...hi, `${m.by} wrote:`, '', m.body, '', ...brief(t), ...open, ...sig].join('\n') };
   }
 }

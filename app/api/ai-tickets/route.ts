@@ -3,14 +3,15 @@ import { handle, json, ok } from '@/lib/api';
 import { ApiError, requireTab } from '@/lib/auth';
 import { audit, one, q, tx } from '@/lib/db';
 import { later } from '@/lib/notify';
+import { parseWatchers, validateWatchers } from '@/lib/tickets';
 import { requireProfile } from '@/lib/profileServer';
 import { AI_PROJECT, SKILL_TYPES, aiNo, categoryOf, isRd, validateAiNew } from '@/lib/aiTickets';
-import { LIST_COLS, VOTES_COL, aiEvent, mailAi, mailAll, team } from '@/lib/aiTicketsServer';
+import { LIST_COLS, VOTES_COL, aiEvent, mailAi, mailAll, mailAiWatchers, team } from '@/lib/aiTicketsServer';
 
 export const dynamic = 'force-dynamic';
 const opt = z.string().nullish();
 const body = z.object({ title: z.string(), category: z.string().nullish(), software: z.string(), software_other: opt, request_type: z.string(), skill_kind: opt, description: z.string(), current_workflow: z.string(), proposed_workflow: z.string(), expected_outcome: z.string(), expected_value: z.string(), priority: z.string(),
-  software_version: opt, existing_tools: opt, reference_standards: opt, api_requirements: opt, constraints_text: opt });
+  watchers: z.array(z.string()).max(30).nullish(), software_version: opt, existing_tools: opt, reference_standards: opt, api_requirements: opt, constraints_text: opt });
 
 /** The R&D engineers and the Administrator get every ticket (with the engineers they can assign); everybody else gets the tickets he sent. */
 export async function GET() {
@@ -25,7 +26,8 @@ export async function POST(req: Request) {
   return handle(async () => {
     const me = await requireTab('/ai-tickets'); const b = body.parse(await json(req));
     const prof = await requireProfile(me);   /* General access users must have completed their profile (428 with a clear message) */
-    const bad = validateAiNew(b); if (bad) throw new ApiError(400, bad);
+    const bad = validateAiNew(b) ?? validateWatchers(b.watchers ?? []); if (bad) throw new ApiError(400, bad);
+    const watchers = parseWatchers(b.watchers ?? []).emails.filter((e) => e !== me.email.toLowerCase());
     const category = categoryOf(b.request_type);
     const limit = me.is_guest ? 10 : 30;
     if (Number((await one<{ n: number }>(`select count(*)::int as n from ai_tickets where requester_id=$1 and created_at > now() - interval '1 day'`, [me.id]))?.n ?? 0) >= limit) throw new ApiError(429, `You can send up to ${limit} AI requests a day`);
@@ -38,12 +40,13 @@ export async function POST(req: Request) {
         [t(b.title), AI_PROJECT, category, t(b.software), t(b.software_other), t(b.request_type), SKILL_TYPES.includes(b.request_type.trim()) ? t(b.skill_kind) : null, t(b.description), t(b.current_workflow), t(b.proposed_workflow), t(b.expected_outcome), t(b.expected_value), t(b.priority),
          t(b.software_version), t(b.existing_tools), t(b.reference_standards), null, t(b.constraints_text),
          me.id, who, me.email, prof.complete ? prof.business_unit : null, prof.complete ? prof.department : null, prof.complete ? prof.ext : null, prof.complete ? prof.mobile : null, prof.complete ? prof.graduation_year : null, prof.complete ? prof.position : null])).rows[0] as { id: string; ticket_no: number };
+      for (const e of watchers) await c.query('insert into ai_ticket_watchers(ticket_id,email,added_by) values($1,$2,$3) on conflict do nothing', [r.id, e, who]);
       await aiEvent(c, r.id, who, 'Submitted', { to: 'New Submission' });
       await audit(c, me.email, 'create', 'ai_ticket', r.id, `AI ticket ${aiNo(r.ticket_no)}: ${String(b.title).trim()}`);
       return r;
     });
-    const m = { id: row.id, ticket_no: row.ticket_no, title: String(b.title).trim(), category, software: b.software.trim(), priority: b.priority.trim() };
-    later(async () => { await mailAi({ email: me.email, name: who }, m, { kind: 'received' }); await mailAll(await team(), m, { kind: 'new', by: who }, me.id); });
+    const m = { id: row.id, ticket_no: row.ticket_no, title: String(b.title).trim(), category, request_type: b.request_type.trim(), software: b.software.trim(), priority: b.priority.trim() };
+    later(async () => { await mailAi({ email: me.email, name: who }, m, { kind: 'received' }); await mailAll(await team(), m, { kind: 'new', by: who }, me.id); for (const e of watchers) await mailAi({ email: e, name: e.split('@')[0] }, m, { kind: 'watching', by: who }); });
     return ok({ id: row.id, ticket_no: row.ticket_no }, 201);
   });
 }

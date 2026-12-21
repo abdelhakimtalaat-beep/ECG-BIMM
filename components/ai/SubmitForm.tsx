@@ -6,7 +6,8 @@ import { Badge, Field, useToast } from '@/components/ui';
 import { useProfile } from '@/components/profile';
 import { useApp } from '@/components/store';
 import { api } from '@/lib/client';
-import { AI_FILE_KINDS, AI_PRIORITIES, AI_PROJECT, AI_REQUEST_TYPES, AI_SKILL_KINDS, AI_SOFTWARE, SKILL_TYPES, aiNo, matches, safeUrl, validateAiNew } from '@/lib/aiTickets';
+import { AI_FILE_KINDS, AI_PRIORITIES, AI_PROJECT, AI_REQUEST_TYPES, AI_SKILL_KINDS, AI_SOFTWARE, SKILL_TYPES, aiNo, matches, missingKeys, safeUrl, validateAiNew } from '@/lib/aiTickets';
+import { parseWatchers, validateWatchers } from '@/lib/tickets';
 import { typeGuide } from '@/lib/aiTypeGuide';
 import { checkFile, sendFile, sizeText, type Row } from './shared';
 
@@ -17,28 +18,33 @@ const dim = 'cursor-not-allowed bg-slate-100 text-slate-500 opacity-70';
 export function SubmitForm({ rows, onCreated }: { rows: Row[]; onCreated: (id: string) => void }) {
   const toast = useToast(); const { me } = useApp(); const { state: ps, ask } = useProfile(); const [busy, setBusy] = useState(false);
   const [f, setF] = useState<Record<string, string>>({ title: '', software: '', software_other: '', request_type: '', skill_kind: '', description: '', current_workflow: '', proposed_workflow: '', expected_outcome: '', expected_value: '', priority: 'Medium', software_version: '', existing_tools: '', reference_standards: '', constraints_text: '' });
-  const [atts, setAtts] = useState<Att[]>([]); const [link, setLink] = useState(''); const [linkKind, setLinkKind] = useState('reference'); const [tech, setTech] = useState(false); const fileRef = useRef<HTMLInputElement>(null);
+  const [atts, setAtts] = useState<Att[]>([]); const [link, setLink] = useState(''); const [linkKind, setLinkKind] = useState('reference'); const [tech, setTech] = useState(false); const [watch, setWatch] = useState(''); const [tried, setTried] = useState(false); const fileRef = useRef<HTMLInputElement>(null);
   const [repo, setRepo] = useState<{ id: string; ticket_no: number; title: string; category: string; software: string; stage: string }[]>([]);
   useEffect(() => { api<{ items: any[] }>('/api/ai-tickets/repository').then((r) => setRepo(r.items)).catch(() => {}); }, []);
   const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
   const p = ps?.profile; const filled = !!ps?.complete;
   /* "Has it already been asked?": while the title is typed, similar tickets and solutions of the repository are listed */
   const similar = useMemo(() => (f.title.trim().length < 4 ? [] : repo.filter((x) => matches(x, f.title)).slice(0, 5)), [repo, f.title]);
+  /* after a click on Submit, every missing required field is shown in red */
+  const miss = useMemo(() => new Set(tried ? missingKeys(f as any) : []), [tried, f]);
+  const bad = (k: string) => miss.has(k); const red = (k: string) => (miss.has(k) ? ' !border-red-500 !bg-red-50 ring-1 ring-red-500' : '');
   const isSkill = SKILL_TYPES.includes(f.request_type); const g = typeGuide(f.request_type);
   const info: [string, string][] = [['Project', AI_PROJECT], ['Requester name', (filled && p?.full_name) || me.full_name || ''], ['Requester e-mail', me.email], ['Business Unit', filled ? p!.business_unit : ''], ['Discipline (Department)', filled ? p!.department : ''], ['Position', filled ? p!.position : ''], ['Ext. No.', filled ? p!.ext : ''], ['Mobile No.', filled ? p!.mobile ?? '' : ''], ['Graduation year', filled ? String(p!.graduation_year ?? '') : '']];
   const addFiles = (fl: FileList | null) => { const ok: Att[] = []; for (const x of [...(fl ?? [])]) { const m = checkFile(x); if (m) toast(m, 'err'); else ok.push({ key: Math.random().toString(36).slice(2), file: x, kind: /^image\//.test(x.type) ? 'attachment' : 'sample' }); } setAtts((a) => [...a, ...ok].slice(0, 15)); };
   const addLink = () => { const u = safeUrl(link); if (!u) { toast('The link must start with http:// or https://', 'err'); return; } setAtts((a) => [...a, { key: Math.random().toString(36).slice(2), url: u, kind: linkKind }].slice(0, 15)); setLink(''); };
   const submit = async () => {
-    const bad = validateAiNew(f as any); if (bad) { toast(bad, 'err'); return; } if (!ask()) return;
+    setTried(true); const problem = validateAiNew(f as any) ?? validateWatchers(watch);
+    if (problem) { toast(missingKeys(f as any).length ? `${problem}. The missing fields are marked in red.` : problem, 'err'); setTimeout(() => { const el = document.querySelector<HTMLElement>('[aria-invalid="true"]'); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); el?.focus(); }, 50); return; }
+    if (!ask()) return;
     setBusy(true); let id = ''; let failed = 0;
     try {
-      const r = await api<{ id: string; ticket_no: number }>('/api/ai-tickets', { body: f }); id = r.id;
+      const r = await api<{ id: string; ticket_no: number }>('/api/ai-tickets', { body: { ...f, watchers: parseWatchers(watch).emails } }); id = r.id;
       for (const a of atts) { try { if (a.file) await sendFile(id, a.file, { kind: a.kind }); else await api(`/api/ai-tickets/${id}`, { method: 'PATCH', body: { action: 'add_link', url: a.url, kind: a.kind } }); } catch { failed++; } }
       toast(failed ? `Request ${aiNo(r.ticket_no)} sent, but ${failed} attachment(s) could not be added. Open the ticket to add them again.` : `Request ${aiNo(r.ticket_no)} sent. You will get e-mails when its status changes.`, failed ? 'err' : 'ok');
       onCreated(id);
     } catch (e: any) { toast(e.message, 'err'); setBusy(false); }
   };
-  const area = (key: string, fl: { label: string; hint: string }, min = 'min-h-[88px]') => <Field label={fl.label}><textarea className={`input ${min}`} value={f[key]} onChange={(e) => set(key, e.target.value)} placeholder={fl.hint} /></Field>;
+  const area = (key: string, fl: { label: string; hint: string }, min = 'min-h-[88px]') => <Field label={fl.label} error={bad(key)}><textarea className={`input ${min}${red(key)}`} aria-invalid={bad(key)} value={f[key]} onChange={(e) => set(key, e.target.value)} placeholder={fl.hint} /></Field>;
   return (<div className="mx-auto max-w-4xl space-y-5">
     {ps && !ps.complete && <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">Your profile is not complete, so your details below are empty. <Link href="/profile?back=/ai-tickets" className="font-semibold underline">Complete my profile</Link> to have them filled in automatically.</div>}
     <section className="card p-4"><h2 className="mb-3 text-sm font-semibold text-brand-900">Requester</h2>
@@ -46,19 +52,21 @@ export function SubmitForm({ rows, onCreated }: { rows: Row[]; onCreated: (id: s
       <p className="mt-2 text-xs text-slate-500">These details come from your profile and cannot be changed here. <Link href="/profile?back=/ai-tickets" className="underline">Edit my profile</Link></p></section>
 
     <section className="card space-y-3 p-4"><h2 className="text-sm font-semibold text-brand-900">1. What do you need?</h2>
-      <Field label="Ticket title *" hint={g.title}><input className="input" value={f.title} maxLength={150} onChange={(e) => set('title', e.target.value)} /></Field>
+      <Field label="Ticket title *" hint={g.title} error={bad('title')}><input className={`input${red('title')}`} aria-invalid={bad('title')} value={f.title} maxLength={150} onChange={(e) => set('title', e.target.value)} /></Field>
       {similar.length > 0 && <div className="rounded-lg border border-brand-200 bg-brand-50/50 p-3 text-sm" role="status"><p className="mb-1 flex items-center gap-1.5 font-semibold text-brand-900"><Search size={14} />Maybe it already exists. Please check before you send:</p>
         <ul className="space-y-1">{similar.map((x) => <li key={x.id} className="flex flex-wrap items-center gap-2"><span className="font-mono text-xs text-slate-500">{aiNo(x.ticket_no)}</span><span>{x.title}</span><Badge tone="blue">{x.stage}</Badge></li>)}</ul>
         <p className="mt-1 text-xs text-slate-600">Approved requests can be voted on in the repository. Send a new request only if yours is different.</p></div>}
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Request type *"><select className="input" value={f.request_type} onChange={(e) => set('request_type', e.target.value)}><option value="">— select —</option>{AI_REQUEST_TYPES.map((c) => <option key={c}>{c}</option>)}</select></Field>
-        <Field label="Related software / platform *"><select className="input" value={f.software} onChange={(e) => set('software', e.target.value)}><option value="">— select —</option>{AI_SOFTWARE.map((c) => <option key={c}>{c}</option>)}</select></Field>
-        {f.software === 'Others' ? <Field label="Name of the software *"><input className="input" value={f.software_other} maxLength={80} onChange={(e) => set('software_other', e.target.value)} /></Field> : <Field label="Priority *"><select className="input" value={f.priority} onChange={(e) => set('priority', e.target.value)}>{AI_PRIORITIES.map((c) => <option key={c}>{c}</option>)}</select></Field>}
+        <Field label="Request type *" error={bad('request_type')}><select className={`input${red('request_type')}`} aria-invalid={bad('request_type')} value={f.request_type} onChange={(e) => set('request_type', e.target.value)}><option value="">— select —</option>{AI_REQUEST_TYPES.map((c) => <option key={c}>{c}</option>)}</select></Field>
+        <Field label="Related software / platform *" error={bad('software')}><select className={`input${red('software')}`} aria-invalid={bad('software')} value={f.software} onChange={(e) => set('software', e.target.value)}><option value="">— select —</option>{AI_SOFTWARE.map((c) => <option key={c}>{c}</option>)}</select></Field>
+        {f.software === 'Others' ? <Field label="Name of the software *" error={bad('software_other')}><input className={`input${red('software_other')}`} aria-invalid={bad('software_other')} value={f.software_other} maxLength={80} onChange={(e) => set('software_other', e.target.value)} /></Field> : <Field label="Priority *"><select className="input" value={f.priority} onChange={(e) => set('priority', e.target.value)}>{AI_PRIORITIES.map((c) => <option key={c}>{c}</option>)}</select></Field>}
         {f.software === 'Others' && <Field label="Priority *"><select className="input" value={f.priority} onChange={(e) => set('priority', e.target.value)}>{AI_PRIORITIES.map((c) => <option key={c}>{c}</option>)}</select></Field>}
-        {isSkill && <Field label="What kind of Skill request is it? *"><select className="input" value={f.skill_kind} onChange={(e) => set('skill_kind', e.target.value)}><option value="">— select —</option>{AI_SKILL_KINDS.map((c) => <option key={c}>{c}</option>)}</select></Field>}
+        {isSkill && <Field label="What kind of Skill request is it? *" error={bad('skill_kind')}><select className={`input${red('skill_kind')}`} aria-invalid={bad('skill_kind')} value={f.skill_kind} onChange={(e) => set('skill_kind', e.target.value)}><option value="">— select —</option>{AI_SKILL_KINDS.map((c) => <option key={c}>{c}</option>)}</select></Field>}
       </div>
       {f.request_type && <p role="note" className="rounded-lg bg-brand-50/60 px-3 py-2 text-xs text-brand-900">{g.intro}</p>}
-      {area('description', g.description)}</section>
+      {area('description', g.description)}
+      <div><Field label="Watchers (optional)"><input className="input" value={watch} onChange={(e) => setWatch(e.target.value)} placeholder="ECG e-mail addresses (@ecgsa.com), separated by commas" aria-label="Watchers" aria-invalid={!!validateWatchers(watch)} /></Field>
+        <p className={`mt-1 text-xs ${validateWatchers(watch) ? 'text-red-600' : 'text-slate-500'}`}>{validateWatchers(watch) ?? (parseWatchers(watch).emails.length ? `${parseWatchers(watch).emails.length} watcher${parseWatchers(watch).emails.length === 1 ? '' : 's'}: they are e-mailed now and whenever the status of the request changes.` : 'Colleagues who should follow this request by e-mail. They get a message now and whenever the status changes.')}</p></div></section>
 
     <section className="card space-y-3 p-4"><h2 className="text-sm font-semibold text-brand-900">{g.workflowTitle}</h2>
       {area('current_workflow', g.current)}{area('proposed_workflow', g.proposed)}

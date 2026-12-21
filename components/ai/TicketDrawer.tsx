@@ -30,7 +30,7 @@ export function TicketDrawer({ id, ctx, onClose }: { id: string; ctx: Ctx; onClo
 
     <Sec title="Ticket summary"><dl>
       <Row2 k="Project" v={t.project_name} /><Row2 k="Request type" v={t.request_type} /><Row2 k="Skill request" v={t.skill_kind} /><Row2 k="Software" v={t.software === 'Others' && t.software_other ? `Others: ${t.software_other}` : t.software} />
-      <Row2 k="Assigned engineer" v={t.assignee_name ?? 'Not assigned yet'} /><Row2 k="Submitted" v={fmtDateTime(t.created_at)} /><Row2 k="Expected delivery" v={t.eval_delivery_date ? fmtDate(t.eval_delivery_date) : null} />
+      <Row2 k="Assigned engineer" v={t.assignee_name ?? 'Not assigned yet'} /><Row2 k="Watchers" v={t.watchers?.length ? t.watchers.join(', ') : null} /><Row2 k="Submitted" v={fmtDateTime(t.created_at)} /><Row2 k="Expected delivery" v={t.eval_delivery_date ? fmtDate(t.eval_delivery_date) : null} />
       <Row2 k="Development progress" v={t.progress ? `${t.progress}%` : null} /></dl>
       {[[dl.description, t.description], [dl.current, t.current_workflow], [dl.proposed, t.proposed_workflow], [dl.outcome, t.expected_outcome], [dl.value, t.expected_value]].filter(([, v]) => v).map(([k, v]) => <div key={k} className="mt-2 rounded-lg bg-slate-50 p-2.5"><p className="label">{k}</p><p className="whitespace-pre-wrap text-sm">{v}</p></div>)}
       {[t.software_version, t.existing_tools, t.reference_standards, t.constraints_text].some(Boolean) && <dl className="mt-2 border-t border-slate-100 pt-2"><Row2 k="Software version" v={t.software_version} /><Row2 k={tg.details.tools?.label ?? 'Existing tools'} v={t.existing_tools} /><Row2 k={tg.details.standards.label} v={t.reference_standards} /><Row2 k={tg.details.constraints.label} v={t.constraints_text} /></dl>}
