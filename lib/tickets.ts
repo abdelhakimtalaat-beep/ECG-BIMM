@@ -15,7 +15,9 @@ export const PRIORITIES = ['Low', 'Medium', 'High', 'Urgent'] as const;
 export const TICKET_STATUSES = ['New', 'Assigned', 'Answered', 'Resolved'] as const;
 export const STATUS_LABEL: Record<string, string> = { New: 'New', Assigned: 'Assigned', Answered: 'Awaiting review', Resolved: 'Resolved' };
 export const ASSIGNEE_ROLES = ['bim_manager', 'bim_coordinator', 'bim_specialist'] as const;
-export const ticketNo = (n: number | string) => `TS-${String(n).padStart(4, '0')}`;
+/** Number prefix of each BIM Support type: TS-0014, FA-0015. The number itself is one counter for the whole BIM Support tab. Unknown or old types keep TS. */
+export const TICKET_PREFIX: Record<string, string> = { Troubleshooting: 'TS', 'Review Family': 'FA' };
+export const ticketNo = (n: number | string, type?: string | null) => `${TICKET_PREFIX[String(type ?? '').trim()] ?? 'TS'}-${String(n).padStart(4, '0')}`;
 export const priorityRank = (p: string) => PRIORITIES.indexOf(p as any);
 
 /** recipient = the person was one of the engineers the ticket was routed to (while nobody has taken it, any of them may solve it). */
@@ -74,14 +76,14 @@ export function validateNew(b: Partial<NewTicket>): string | null {
 
 const sig = ['', 'ECG BIM Department'];
 const head = (name: string) => [`Hello ${name},`, ''];
-const brief = (t: { ticket_no: number | string; title: string; project_name: string; software: string; priority: string; ticket_type?: string }) => [`Ticket: ${ticketNo(t.ticket_no)} - ${t.title}`, `Type: ${t.ticket_type ?? 'Troubleshooting'}`, `Project: ${t.project_name}`, `Software: ${t.software}`, `Priority: ${t.priority}`];
+const brief = (t: { ticket_no: number | string; title: string; project_name: string; software: string; priority: string; ticket_type?: string }) => [`Ticket: ${ticketNo(t.ticket_no, t.ticket_type)} - ${t.title}`, `Type: ${t.ticket_type ?? 'Troubleshooting'}`, `Project: ${t.project_name}`, `Software: ${t.software}`, `Priority: ${t.priority}`];
 type T = { ticket_no: number | string; title: string; project_name: string; software: string; priority: string; problem?: string; ticket_type?: string };
 export type TicketMail =
   | { kind: 'received' } | { kind: 'watching'; by: string } | { kind: 'new'; by: string; routedTo?: string[]; type?: string } | { kind: 'incoming'; by: string; others: string[] } | { kind: 'assigned'; by: string } | { kind: 'review'; by: string }
   | { kind: 'returned'; by: string; note: string } | { kind: 'resolved'; answer: string; hasImage: boolean; resolvedBy?: string; reviewedBy?: string; watcherOf?: string } | { kind: 'reopened'; by: string; note: string };
 /** Subject and text of each e-mail of the workflow. */
 export function ticketMessage(t: T, m: TicketMail, name: string, link: string | null): { subject: string; text: string } {
-  const no = ticketNo(t.ticket_no), open = link ? ['', `Open it in the portal: ${link}`] : [];
+  const no = ticketNo(t.ticket_no, t.ticket_type), open = link ? ['', `Open it in the portal: ${link}`] : [];
   const problem = t.problem ? ['', 'Description:', t.problem] : [];
   switch (m.kind) {
     case 'received': return { subject: `[${no}] We received your ticket: ${t.title}`, text: [...head(name), 'We received your BIM ticket. It was sent to the right engineer; the solution is reviewed and then sent to you by e-mail.', '', ...brief(t), ...open, ...sig].join('\n') };

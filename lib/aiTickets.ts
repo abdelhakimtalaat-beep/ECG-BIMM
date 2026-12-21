@@ -15,7 +15,9 @@ export const categoryOf = (requestType: unknown): string => { const x = String(r
 export const MAIN_STATUSES = ['New Submission', 'Initial Review', 'Information Required', 'Technical Evaluation', 'Accepted for R&D', 'Rejected', 'Deferred', 'Development', 'Internal Testing', 'Requester Testing', 'Modification Required', 'Final Approval', 'Released', 'Closed'] as const;
 export const SPECIAL_STATUSES = ['Duplicate Request', 'Already Available Solution', 'Not Technically Feasible', 'Outside BIM Department Scope', 'Pending External Dependency', 'On Hold'] as const;
 export const AI_STATUSES: readonly string[] = [...MAIN_STATUSES, ...SPECIAL_STATUSES];
-export const aiNo = (n: number | string) => `AI-${String(n).padStart(4, '0')}`;
+/** Number prefix of each New Idea type: NT-0028, AI-0029, BM-0030, GI-0031. One counter for the whole New Idea tab; unknown or old types keep AI. */
+export const AI_PREFIX: Record<string, string> = { 'New Tool': 'NT', 'AI Solution': 'AI', 'Update BIM Standard': 'BM', 'General Idea': 'GI' };
+export const aiNo = (n: number | string, type?: string | null) => `${AI_PREFIX[String(type ?? '').trim()] ?? 'AI'}-${String(n).padStart(4, '0')}`;
 export const priorityRank = (p: string) => (AI_PRIORITIES as readonly string[]).indexOf(p);
 
 export const AI_FILE_MAX = 4 * 1024 * 1024;   /* keeps the upload under the hosting body limit; bigger files (videos, models) are added as a link */
@@ -235,8 +237,8 @@ export function workload(list: AiRow[], engineers: { id: string; name: string }[
       progress: active.length ? Math.round(active.reduce((p, t) => p + (t.progress ?? 0), 0) / active.length) : 0, completed: mine.filter((t) => t.status === 'Released' || t.status === 'Closed').length }; });
 }
 /** Search words (any order, accents ignored) against the title, category, software and number. */
-export const matches = (t: { ticket_no: number; title: string; category: string; software: string }, term: string) => {
-  const n = (x: string) => x.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase(); const hay = n(`${aiNo(t.ticket_no)} ${t.ticket_no} ${t.title} ${t.category} ${t.software}`); return n(term).split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
+export const matches = (t: { ticket_no: number; title: string; category: string; software: string; request_type?: string | null }, term: string) => {
+  const n = (x: string) => x.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase(); const hay = n(`${aiNo(t.ticket_no, t.request_type)} ${t.ticket_no} ${t.title} ${t.category} ${t.software}`); return n(term).split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
 };
 
 /* ------------------------------------------------------------ timeline */
@@ -258,10 +260,10 @@ type MailT = { ticket_no: number | string; title: string; category: string; soft
 export type AiMail =
   | { kind: 'received' } | { kind: 'new'; by: string } | { kind: 'assigned'; by: string } | { kind: 'watching'; by: string } | { kind: 'watch'; to: string; by: string }
   | { kind: 'status'; to: string; by: string; note?: string | null } | { kind: 'reply'; by: string; body: string; toRequester: boolean };
-const brief = (t: MailT) => [`Ticket: ${aiNo(t.ticket_no)} - ${t.title}`, `Type: ${t.request_type || t.category}`, `Software: ${t.software}`, `Priority: ${t.priority}`];
+const brief = (t: MailT) => [`Ticket: ${aiNo(t.ticket_no, t.request_type)} - ${t.title}`, `Type: ${t.request_type || t.category}`, `Software: ${t.software}`, `Priority: ${t.priority}`];
 /** Subject and text of each e-mail of the AI ticket workflow. Internal R&D notes are never put in any e-mail. */
 export function aiMessage(t: MailT, m: AiMail, name: string, link: string | null): { subject: string; text: string } {
-  const no = aiNo(t.ticket_no); const open = link ? ['', `Open it in the portal: ${link}`] : []; const hi = [`Hello ${name},`, '']; const sig = ['', 'ECG BIM Department - New Idea'];
+  const no = aiNo(t.ticket_no, t.request_type); const open = link ? ['', `Open it in the portal: ${link}`] : []; const hi = [`Hello ${name},`, '']; const sig = ['', 'ECG BIM Department - New Idea'];
   switch (m.kind) {
     case 'received': return { subject: `[${no}] We received your New Idea Request: ${t.title}`, text: [...hi, 'We received your New Idea Request. A BIM R&D engineer will review it and you will get an e-mail whenever the status changes or we need something from you.', '', ...brief(t), ...open, ...sig].join('\n') };
     case 'new': return { subject: `[${no}] New Idea Request (${t.priority}): ${t.title}`, text: [...hi, `${m.by} submitted a new idea request. It is waiting for review and an engineer.`, '', ...brief(t), ...open, ...sig].join('\n') };

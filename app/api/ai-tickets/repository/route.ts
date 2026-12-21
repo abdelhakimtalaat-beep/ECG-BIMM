@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   return handle(async () => {
     const me = await requireTab('/ai-tickets'); const rd = isRd(me);
-    const rows = await q<any>(`select t.id, t.ticket_no, t.title, t.category, t.software, t.status, t.priority, t.requester_id, t.assignee_name, t.progress, t.description, t.eval_decision, t.eval_method, t.eval_solution, t.eval_delivery_date::text as eval_delivery_date,
+    const rows = await q<any>(`select t.id, t.ticket_no, t.title, t.category, t.request_type, t.software, t.status, t.priority, t.requester_id, t.assignee_name, t.progress, t.description, t.eval_decision, t.eval_method, t.eval_solution, t.eval_delivery_date::text as eval_delivery_date,
         t.release_version, t.release_notes, t.documentation, t.user_guide, t.lessons_learned, t.released_at, t.deprecated_at, t.deprecated_reason, t.created_at, ${VOTES_COL},
         exists (select 1 from ai_ticket_votes v where v.ticket_id=t.id and v.user_id=$1) as voted from ai_tickets t order by t.created_at desc limit 3000`, [me.id]);
     const docs = await q<any>(`select f.id, f.ticket_id, f.attachment_id, f.filename, f.url, f.kind from ai_ticket_files f join ai_tickets t on t.id=f.ticket_id where f.public_doc and not f.internal and t.released_at is not null`);

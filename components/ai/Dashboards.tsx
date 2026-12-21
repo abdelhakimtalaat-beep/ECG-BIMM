@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import { ChartBox, HBar } from '@/components/charts';
 import { Empty } from '@/components/ui';
 import { todayLocal } from '@/lib/client';
-import { REQUESTER_BUCKETS, RD_BUCKETS, countBy, inRdBucket, inRequesterBucket, isOverdue, mgmtKpis, recurring, workload } from '@/lib/aiTickets';
+import { aiNo, REQUESTER_BUCKETS, RD_BUCKETS, countBy, inRdBucket, inRequesterBucket, isOverdue, mgmtKpis, recurring, workload } from '@/lib/aiTickets';
 import { Progress, Tile, downloadCsv, type Ctx } from './shared';
 
 const bars = (l: { name: string; value: number }[]) => l.map((x) => ({ key: x.name, ...x }));
@@ -49,6 +49,6 @@ export function Admin({ ctx }: { ctx: Ctx }) {
     <section className="card space-y-2 p-4 text-sm"><h3 className="font-semibold text-brand-900">How the module is governed</h3>
       <ul className="list-disc space-y-1 pl-5 text-slate-700"><li>Every employee can submit and follow his own requests, vote on approved initiatives and search the repository.</li><li>R&D Engineers (portal role “R&D Engineer”) take, evaluate, develop, test and propose the release of tickets. Their internal notes and files are never visible to requesters.</li><li>Only the Administrator approves, rejects or defers a request, releases a solution, reassigns tickets and deprecates solutions.</li><li>Nothing is deployed automatically: releasing records the deployment approval, the deployment itself stays a manual, reviewed step.</li><li>Every change is written to the audit trail of the ticket. Requesters receive an e-mail on each status change or action required.</li><li>To add an R&D engineer, set the user’s role to “R&D Engineer” in Administration → Users.</li></ul></section>
     <section className="card p-4"><h3 className="mb-2 text-sm font-semibold text-brand-900">Tickets needing attention</h3>
-      {[...un.map((t) => ({ t, why: 'Unassigned' })), ...over.map((t) => ({ t, why: 'Overdue' }))].slice(0, 15).map(({ t, why }, i) => <button key={i} className="flex w-full items-center gap-2 border-t border-slate-100 py-1.5 text-left text-sm first:border-0 hover:bg-slate-50" onClick={() => ctx.open(t.id)}><span className="font-mono text-xs text-slate-500">AI-{String(t.ticket_no).padStart(4, '0')}</span><span className="flex-1 truncate">{t.title}</span><span className={`text-xs font-semibold ${why === 'Overdue' ? 'text-red-600' : 'text-amber-600'}`}>{why}</span></button>)}
+      {[...un.map((t) => ({ t, why: 'Unassigned' })), ...over.map((t) => ({ t, why: 'Overdue' }))].slice(0, 15).map(({ t, why }, i) => <button key={i} className="flex w-full items-center gap-2 border-t border-slate-100 py-1.5 text-left text-sm first:border-0 hover:bg-slate-50" onClick={() => ctx.open(t.id)}><span className="font-mono text-xs text-slate-500">{aiNo(t.ticket_no, t.request_type)}</span><span className="flex-1 truncate">{t.title}</span><span className={`text-xs font-semibold ${why === 'Overdue' ? 'text-red-600' : 'text-amber-600'}`}>{why}</span></button>)}
       {!un.length && !over.length && <p className="text-sm text-slate-500">Nothing needs attention.</p>}</section></div>);
 }

@@ -19,7 +19,7 @@ export function SubmitForm({ rows, onCreated }: { rows: Row[]; onCreated: (id: s
   const toast = useToast(); const { me } = useApp(); const { state: ps, ask } = useProfile(); const [busy, setBusy] = useState(false);
   const [f, setF] = useState<Record<string, string>>({ title: '', software: '', software_other: '', request_type: '', skill_kind: '', description: '', current_workflow: '', proposed_workflow: '', expected_outcome: '', expected_value: '', priority: 'Medium', software_version: '', existing_tools: '', reference_standards: '', constraints_text: '' });
   const [atts, setAtts] = useState<Att[]>([]); const [link, setLink] = useState(''); const [linkKind, setLinkKind] = useState('reference'); const [tech, setTech] = useState(false); const [watch, setWatch] = useState(''); const [tried, setTried] = useState(false); const fileRef = useRef<HTMLInputElement>(null);
-  const [repo, setRepo] = useState<{ id: string; ticket_no: number; title: string; category: string; software: string; stage: string }[]>([]);
+  const [repo, setRepo] = useState<{ id: string; ticket_no: number; title: string; category: string; software: string; stage: string; request_type?: string }[]>([]);
   useEffect(() => { api<{ items: any[] }>('/api/ai-tickets/repository').then((r) => setRepo(r.items)).catch(() => {}); }, []);
   const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
   const p = ps?.profile; const filled = !!ps?.complete;
@@ -40,7 +40,7 @@ export function SubmitForm({ rows, onCreated }: { rows: Row[]; onCreated: (id: s
     try {
       const r = await api<{ id: string; ticket_no: number }>('/api/ai-tickets', { body: { ...f, watchers: parseWatchers(watch).emails } }); id = r.id;
       for (const a of atts) { try { if (a.file) await sendFile(id, a.file, { kind: a.kind }); else await api(`/api/ai-tickets/${id}`, { method: 'PATCH', body: { action: 'add_link', url: a.url, kind: a.kind } }); } catch { failed++; } }
-      toast(failed ? `Request ${aiNo(r.ticket_no)} sent, but ${failed} attachment(s) could not be added. Open the ticket to add them again.` : `Request ${aiNo(r.ticket_no)} sent. You will get e-mails when its status changes.`, failed ? 'err' : 'ok');
+      toast(failed ? `Request ${aiNo(r.ticket_no, f.request_type)} sent, but ${failed} attachment(s) could not be added. Open the ticket to add them again.` : `Request ${aiNo(r.ticket_no, f.request_type)} sent. You will get e-mails when its status changes.`, failed ? 'err' : 'ok');
       onCreated(id);
     } catch (e: any) { toast(e.message, 'err'); setBusy(false); }
   };
@@ -54,7 +54,7 @@ export function SubmitForm({ rows, onCreated }: { rows: Row[]; onCreated: (id: s
     <section className="card space-y-3 p-4"><h2 className="text-sm font-semibold text-brand-900">1. What do you need?</h2>
       <Field label="Ticket title *" hint={g.title} error={bad('title')}><input className={`input${red('title')}`} aria-invalid={bad('title')} value={f.title} maxLength={150} onChange={(e) => set('title', e.target.value)} /></Field>
       {similar.length > 0 && <div className="rounded-lg border border-brand-200 bg-brand-50/50 p-3 text-sm" role="status"><p className="mb-1 flex items-center gap-1.5 font-semibold text-brand-900"><Search size={14} />Maybe it already exists. Please check before you send:</p>
-        <ul className="space-y-1">{similar.map((x) => <li key={x.id} className="flex flex-wrap items-center gap-2"><span className="font-mono text-xs text-slate-500">{aiNo(x.ticket_no)}</span><span>{x.title}</span><Badge tone="blue">{x.stage}</Badge></li>)}</ul>
+        <ul className="space-y-1">{similar.map((x) => <li key={x.id} className="flex flex-wrap items-center gap-2"><span className="font-mono text-xs text-slate-500">{aiNo(x.ticket_no, x.request_type)}</span><span>{x.title}</span><Badge tone="blue">{x.stage}</Badge></li>)}</ul>
         <p className="mt-1 text-xs text-slate-600">Approved requests can be voted on in the repository. Send a new request only if yours is different.</p></div>}
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Request type *" error={bad('request_type')}><select className={`input${red('request_type')}`} aria-invalid={bad('request_type')} value={f.request_type} onChange={(e) => set('request_type', e.target.value)}><option value="">— select —</option>{AI_REQUEST_TYPES.map((c) => <option key={c}>{c}</option>)}</select></Field>

@@ -22,7 +22,7 @@ export function TicketDrawer({ id, ctx, onClose }: { id: string; ctx: Ctx; onClo
   const run = async (body: any, ok: string, then?: () => void): Promise<boolean> => { setBusy(true); try { await api(`/api/ai-tickets/${id}`, { method: 'PATCH', body }); toast(ok); await load(); await ctx.reload(); then?.(); return true; } catch (e: any) { toast(e.message, 'err'); return false; } finally { setBusy(false); } };
   if (!d) return <Drawer open onClose={onClose} title="Ticket" width="max-w-3xl"><Spinner /></Drawer>;
   const t = d.ticket; const can = d.can; const today = todayLocal(); const rd = can.rd; const tg = typeGuide(t.request_type); const dl = drawerLabels(t.request_type);
-  return (<Drawer open onClose={onClose} title={`${aiNo(t.ticket_no)} · ${t.title}`} width="max-w-3xl">
+  return (<Drawer open onClose={onClose} title={`${aiNo(t.ticket_no, t.request_type)} · ${t.title}`} width="max-w-3xl">
     <div className="flex flex-wrap items-center gap-2"><StatusPill s={t.status} /><PriorityPill p={t.priority} />{d.stage && <Badge tone="blue">{d.stage}</Badge>}{isOverdue(t, today) && <Badge tone="red">Overdue</Badge>}{t.deprecated_at && <Badge tone="gray">Deprecated</Badge>}{t.is_sample && <Badge>Sample ticket</Badge>}
       {votable(t) && <button className={`btn-sm ml-auto ${d.voted ? 'btn-primary' : 'btn-secondary'}`} disabled={busy} onClick={() => run({ action: 'vote', on: !d.voted }, d.voted ? 'Vote removed' : 'Thanks for your vote')}><ThumbsUp size={14} />{d.voted ? 'Voted' : 'Vote'} ({t.votes})</button>}</div>
     <div className="mt-8 px-1"><Timeline t={t} labels /></div>

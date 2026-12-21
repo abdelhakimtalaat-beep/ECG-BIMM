@@ -8,7 +8,7 @@ import { bimProjectId } from '@/lib/ticketTasks';
 import { routeRecipients } from '@/lib/ticketRouting';
 import { actorOf } from '@/lib/ticketAccess';
 import { requireProfile } from '@/lib/profileServer';
-import { isAdmin, isBimType, isReviewer, parseWatchers, validateNew, validateWatchers } from '@/lib/tickets';
+import { isAdmin, isBimType, isReviewer, parseWatchers, ticketNo, validateNew, validateWatchers } from '@/lib/tickets';
 
 export const dynamic = 'force-dynamic';
 const body = z.object({ project_id: z.string().uuid(), ticket_type: z.string(), software: z.string(), title: z.string(), problem: z.string(), priority: z.string(), extension: z.string(), mobile: z.string().nullish(), image_id: z.string().uuid().nullish(), watchers: z.array(z.string()).max(30).nullish() });
@@ -44,7 +44,7 @@ export async function POST(req: Request) {
       for (const x of to) await c.query(`insert into ticket_recipients(ticket_id,user_id) values($1,$2) on conflict do nothing`, [r.id, x.id]);
       if (to.length) await c.query(`insert into ticket_events(ticket_id,by_name,action,note) values($1,'System',$2,null)`, [r.id, `Sent automatically to ${to.map((x) => x.name).join(', ')}`]);
       for (const e of watchers) await c.query(`insert into ticket_watchers(ticket_id,email,added_by) values($1,$2,$3) on conflict do nothing`, [r.id, e, who]);
-      await audit(c, me.email, 'create', 'ticket', r.id, `BIM ticket TS-${String(r.ticket_no).padStart(4, '0')}: ${b.title.trim()}`);
+      await audit(c, me.email, 'create', 'ticket', r.id, `BIM Support ${ticketNo(r.ticket_no, b.ticket_type)}: ${b.title.trim()}`);
       return r as { id: string; ticket_no: number };
     });
     const row = { ticket_no: t.ticket_no, ticket_type: b.ticket_type.trim(), title: b.title.trim(), project_name: projectName, software: b.software.trim(), priority: b.priority.trim(), problem: b.problem.trim() };

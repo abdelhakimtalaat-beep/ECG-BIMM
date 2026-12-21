@@ -1,6 +1,7 @@
 // BIM Ticket -> Tasks tab. A ticket that is taken ("I will solve it") or handed over becomes an In Progress task of that person,
 // under the ticket's project; the project is added to the BIM Manager's area when it is not there yet.
 import { one, q } from './db';
+import { ticketNo } from './tickets';
 
 /** The project with Project No. "BIM" (used by New Tool tickets), or null. */
 export const bimProjectId = async () => (await one<{ id: string }>(`select id from projects where upper(btrim(project_no))='BIM' order by created_at limit 1`).catch(() => null))?.id ?? null;
@@ -22,7 +23,7 @@ export async function syncTicketTask(o: TicketTaskIn): Promise<TaskResult> {
     const owner = await areaOwner(o.actorEmp ?? o.assigneeEmp, o.projectId); if (!owner) return 'no-owner';
     if (!(await one('select 1 x from task_areas where manager_id=$1 and project_id=$2', [owner, o.projectId]))) await q('insert into task_areas(manager_id,project_id,created_by) values($1,$2,$3)', [owner, o.projectId, o.by]);   /* the project is added when it is not there yet */
     const area = (await one<{ id: string }>('select id from task_areas where manager_id=$1 and project_id=$2', [owner, o.projectId]))!.id;
-    const no = `TS-${String(o.ticketNo).padStart(4, '0')}`; const title = `[${no}] ${o.title}`.slice(0, 300); const note = `BIM Ticket ${no} (${o.type}) from ${o.requester}`;
+    const no = ticketNo(o.ticketNo, o.type); const title = `[${no}] ${o.title}`.slice(0, 300); const note = `BIM Ticket ${no} (${o.type}) from ${o.requester}`;
     const have = await one<{ id: string }>('select id from tasks where ticket_id=$1', [o.ticketId]);
     if (have) { await q(`update tasks set assignee_id=$2, status='In Progress', comment=$3, updated_at=now() where id=$1`, [have.id, o.assigneeEmp, note]); return 'updated'; }
     await q(`insert into tasks(area_id,title,start_date,assignee_id,status,comment,created_by,ticket_id) values($1,$2,current_date,$3,'In Progress',$4,$5,$6)`, [area, title, o.assigneeEmp, note, o.by, o.ticketId]); return 'created';

@@ -42,7 +42,7 @@ export async function POST(req: Request) {
          me.id, who, me.email, prof.complete ? prof.business_unit : null, prof.complete ? prof.department : null, prof.complete ? prof.ext : null, prof.complete ? prof.mobile : null, prof.complete ? prof.graduation_year : null, prof.complete ? prof.position : null])).rows[0] as { id: string; ticket_no: number };
       for (const e of watchers) await c.query('insert into ai_ticket_watchers(ticket_id,email,added_by) values($1,$2,$3) on conflict do nothing', [r.id, e, who]);
       await aiEvent(c, r.id, who, 'Submitted', { to: 'New Submission' });
-      await audit(c, me.email, 'create', 'ai_ticket', r.id, `AI ticket ${aiNo(r.ticket_no)}: ${String(b.title).trim()}`);
+      await audit(c, me.email, 'create', 'ai_ticket', r.id, `New Idea ${aiNo(r.ticket_no, b.request_type)}: ${String(b.title).trim()}`);
       return r;
     });
     const m = { id: row.id, ticket_no: row.ticket_no, title: String(b.title).trim(), category, request_type: b.request_type.trim(), software: b.software.trim(), priority: b.priority.trim() };

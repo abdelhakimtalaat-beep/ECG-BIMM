@@ -88,7 +88,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
           await c.query(`update ai_tickets set ${sets.join(', ')} where id=$1`, p);
           await aiEvent(c, id, who, 'Status changed', { from: o.status, to: b.to });
           if (note) await c.query('insert into ai_ticket_comments(ticket_id,author_id,author_name,author_side,kind,body) values($1,$2,$3,$4,$5,$6)', [id, me.id, who, move.by === 'requester' ? 'requester' : 'rd', noteKind(b.to), note]);
-          await audit(c, me.email, 'update', 'ai_ticket', id, `${aiNo(o.ticket_no)}: ${o.status} -> ${b.to}`);
+          await audit(c, me.email, 'update', 'ai_ticket', id, `${aiNo(o.ticket_no, o.request_type)}: ${o.status} -> ${b.to}`);
         });
         later(async () => {
           const m = { kind: 'status' as const, to: b.to, by: who, note };
