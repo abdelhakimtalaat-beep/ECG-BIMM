@@ -25,6 +25,16 @@ export const canChangeReelStatus = (role: RoleName | undefined | null) => role =
 /** Org chart, team assignments, workload settings, imports, users: administrator only. */
 export const isAdminRole = (role: RoleName | undefined | null) => role === 'admin';
 
+/** The project number can be filled in or corrected by every engineer who is on the org chart (BIM Manager, BIM Coordinator, BIM Specialist, R&D Engineer), on any project; every change is in the audit log.
+ *  The viewer role and users without an org-chart record cannot. */
+export const PROJECT_NO_EDITORS: RoleName[] = ['admin', 'bim_manager', 'bim_coordinator', 'bim_specialist', 'rd_engineer'];
+export const canEditProjectNo = (role: RoleName | undefined | null, hasEmployee: boolean) => !!role && PROJECT_NO_EDITORS.includes(role) && (role === 'admin' || hasEmployee);
+/** Org chart: what an engineer may change on his OWN record (contact and personal data). Name, ID, job title, category, e-mail, reporting line, notes and active state stay with the Administrator. */
+export const SELF_EDIT_FIELDS = ['discipline', 'year_value', 'team_location', 'mobile', 'ext', 'birth_date', 'job_start_date', 'gender', 'education', 'other_certificates'] as const;
+export const canEditOwnEmployee = (role: RoleName | undefined | null, ownEmployeeId: string | null | undefined, employeeId: string) => !!role && role !== 'viewer' && !!ownEmployeeId && ownEmployeeId === employeeId;
+/** The first requested field a person may not change on this record, or null. The Administrator may change everything. */
+export const employeeFieldsDenied = (role: RoleName | undefined | null, fields: string[]): string | null => (role === 'admin' ? null : fields.find((f) => !(SELF_EDIT_FIELDS as readonly string[]).includes(f)) ?? null);
+
 const ADMIN_ONLY = ['project_no']; // the Workload Factors are editable by everyone who can edit the project
 const ALL = ['project_no', 'typicality', 'function_type', 'coordination_type', 'bim_standards', 'scope_items', 'scope_site', 'plot_area', 'name', 'cde', 'type', 'deltek_number', 'project_manager', 'technical_manager', 'client', 'built_up_area', 'country', 'city', 'revit_version', 'forma_url', 'forma_email', 'stages', 'lods', 'status', 'notes'];
 export const PROJECT_FIELDS: Record<Scope, string[]> = {

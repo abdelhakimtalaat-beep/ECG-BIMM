@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { handle, json, ok } from '@/lib/api';
 import { ApiError, requireUser } from '@/lib/auth';
 import { audit, one, q, tx } from '@/lib/db';
-import { PROJECT_FIELDS, assertScope } from '@/lib/perm';
+import { PROJECT_FIELDS, projectScope } from '@/lib/perm';
+import { canEditProjectNo } from '@/lib/rules';
 import { loadFactors } from '@/lib/factors';
 import { PROJECT_LODS, PROJECT_STAGES, normalizeChoices } from '@/lib/projectOptions';
 
@@ -55,9 +56,11 @@ export async function PATCH(req: Request, ctx: Ctx) {
     const me = await requireUser();
     const { id } = await ctx.params; uuid.parse(id);
     const b = patch.parse(await json(req));
-    const scope = await assertScope(me, id, 'coordinator');
-    const allowed = PROJECT_FIELDS[scope];
+    const scope = await projectScope(me, id); const noEditor = canEditProjectNo(me.role, !!me.employee_id);
     const keys = Object.keys(b).filter((k) => k !== 'reason');
+    /* an engineer who is not assigned to the project may still fill in / correct its project number (and nothing else) */
+    if (scope === 'none' && !(noEditor && keys.length > 0 && keys.every((k) => k === 'project_no'))) throw new ApiError(403, 'You can only change projects you are assigned to');
+    const allowed = [...PROJECT_FIELDS[scope], ...(noEditor ? ['project_no'] : [])];
     const forbidden = keys.filter((k) => !allowed.includes(k));
     if (forbidden.length) throw new ApiError(403, `You cannot change: ${forbidden.join(', ')}`);
     if (!keys.length) throw new ApiError(400, 'Nothing to update');

@@ -4,6 +4,7 @@ import { ApiError, requireUser } from '@/lib/auth';
 import { audit, tx } from '@/lib/db';
 import { loadDataset } from '@/lib/dataset';
 import { wouldCreateCycle } from '@/lib/metrics';
+import { canEditOwnEmployee, employeeFieldsDenied } from '@/lib/rules';
 
 const patch = z.object({
   employee_code: z.string().trim().max(40).nullable(),
@@ -26,9 +27,14 @@ const patch = z.object({
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
   return handle(async () => {
-    const me = await requireUser(['admin']);
+    const me = await requireUser();
     const { id } = await ctx.params; z.string().uuid().parse(id);
     const b = patch.parse(await json(req));
+    /* The Administrator changes everything. An engineer changes only his own contact / personal data (lib/rules.ts SELF_EDIT_FIELDS). */
+    if (me.role !== 'admin') {
+      if (!canEditOwnEmployee(me.role, me.employee_id, id)) throw new ApiError(403, 'You can only edit your own information');
+      const denied = employeeFieldsDenied(me.role, Object.keys(b)); if (denied) throw new ApiError(403, `Only the Administrator can change: ${denied}`);
+    }
     const ds = await loadDataset();
     const cur = ds.employees.find((e) => e.id === id);
     if (!cur) throw new ApiError(404, 'Employee not found');

@@ -57,3 +57,43 @@ export function missingFields(p: Partial<Profile> | null | undefined, thisYear =
 }
 export const profileComplete = (p: Partial<Profile> | null | undefined, thisYear?: number) => !!p && missingFields(p, thisYear).length === 0 && validateProfile(cleanProfile(p as any), thisYear) === null;
 export const INCOMPLETE_MESSAGE = 'Please complete your profile first (My profile, in the menu at the top right). It is needed before you send a ticket, an idea or a message.';
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Org chart -> profile. An engineer who is on the org chart (the employee record linked to his portal user) does not type
+// his details twice: the profile reads them from the org-chart record. The record wins for the fields it holds (they are
+// shown read-only in My profile with a link to the org chart); Business Unit / Department, which the org chart does not
+// hold, come from the saved profile, or default to the BIM Department (Projects Control / BIM Management).
+// ---------------------------------------------------------------------------------------------------------------------
+export interface OrgSource { name: string | null; job_title: string | null; employee_code: string | null; ext: string | null; mobile: string | null; year_value: number | null; team_location: string | null; education: { degree?: string | null; year?: string | number | null }[] | null }
+/** The department an org-chart engineer belongs to (the BIM Department sits under Projects Control). */
+export const BIM_DEPARTMENT = { business_unit: 'Projects Control', department: 'BIM Management' } as const;
+const BRANCH_ALIASES: Record<string, string> = { nc: 'Nasr City', sv: 'Smart Village', alex: 'Alexandria', alexandria: 'Alexandria' };
+/** The org-chart "team location" tag (NC / SV / Alex ...) as a profile Branch, or '' when it is not one of the company branches. */
+export const branchFromLocation = (loc: string | null | undefined): string => {
+  const k = t(loc).toLowerCase(); if (!k) return ''; if (BRANCH_ALIASES[k]) return BRANCH_ALIASES[k];
+  return (BRANCHES as readonly string[]).find((b) => b.toLowerCase() === k) ?? '';
+};
+/** Graduation year of an org-chart record: the Bachelor row of the education table, else the earliest education year, else the "year" of the chart card. */
+export function graduationFromOrg(e: Pick<OrgSource, 'education' | 'year_value'>): number | null {
+  const yr = (v: unknown) => { const m = /\b(19[5-9]\d|20\d\d)\b/.exec(t(v)); return m ? Number(m[1]) : null; };
+  const rows = (e.education ?? []).map((r) => ({ deg: t(r.degree).toLowerCase(), y: yr(r.year) })).filter((r) => r.y != null) as { deg: string; y: number }[];
+  const bach = rows.find((r) => /bachelor|b\.?\s?sc|b\.?\s?eng|\bbs\b|\bba\b/.test(r.deg));
+  if (bach) return bach.y; if (rows.length) return Math.min(...rows.map((r) => r.y));
+  return e.year_value && e.year_value >= 1950 ? e.year_value : null;
+}
+/** The profile fields the org-chart record supplies (only the non-empty ones). */
+export function profileFromOrg(e: OrgSource): Partial<Profile> {
+  const out: Partial<Profile> = {}; const set = <K extends keyof Profile>(k: K, v: Profile[K] | '' | null) => { if (v !== '' && v != null) out[k] = v as Profile[K]; };
+  set('full_name', t(e.name).replace(/\s+/g, ' ')); set('position', t(e.job_title)); set('ext', t(e.ext)); set('mobile', t(e.mobile)); set('serial_no', t(e.employee_code));
+  set('branch', branchFromLocation(e.team_location)); set('graduation_year', graduationFromOrg(e));
+  return out;
+}
+export type OrgLocked = (keyof Profile)[];
+/** Saved profile + org-chart record -> the profile to use and the fields that come from the org chart (read-only in My profile). No record: the saved profile unchanged. */
+export function mergeProfile(saved: Profile, org: OrgSource | null | undefined): { profile: Profile; locked: OrgLocked } {
+  if (!org) return { profile: saved, locked: [] };
+  const fromOrg = profileFromOrg(org); const locked = Object.keys(fromOrg) as OrgLocked; const p: Profile = { ...saved, ...fromOrg } as Profile;
+  const bu = saved.business_unit || BIM_DEPARTMENT.business_unit; p.business_unit = bu;
+  p.department = departmentsOf(bu).includes(saved.department) ? saved.department : bu === BIM_DEPARTMENT.business_unit ? BIM_DEPARTMENT.department : '';   /* org-chart engineers belong to the BIM Department unless the profile says otherwise */
+  return { profile: p, locked };
+}

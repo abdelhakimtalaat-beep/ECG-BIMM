@@ -23,7 +23,7 @@ export async function PUT(req: Request) {
       // gate answered "No": the previous related activities go back to In Progress (comments kept; gates among them lose their answer)
       const back = reworkSet(b.node_key);
       for (const k of back) await q(`insert into process_nodes(building_id,node_key,status,comment,updated_by,updated_at) values($1,$2,'In Progress',null,$3,now())
-        on conflict (building_id,node_key) do update set status='In Progress', outcome=null, outcome_date=null, updated_by=excluded.updated_by, updated_at=now()`, [b.building_id, k, me.full_name || me.email]);
+        on conflict (building_id,node_key) do update set status='In Progress', outcome=null, outcome_date=null, updated_by=excluded.updated_by, updated_at=now() where process_nodes.status <> 'Not Applicable'`, [b.building_id, k, me.full_name || me.email]);   /* an activity marked Not Applicable stays so */
       if (back.length) await audit(null, me.email, 'status', 'process_node', b.building_id, `${bl.pname} / ${bl.name}: "${nodeById.get(b.node_key)!.label}" answered No — returned to In Progress: ${back.map((k) => nodeById.get(k)!.label).join(', ')}`);
     }
     if (b.apply_all) {

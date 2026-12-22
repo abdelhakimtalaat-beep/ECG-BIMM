@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Building2, Crop, FileDown, ImagePlus, Trash2 } from 'lucide-react';
 import { api, fmtDate, fmtDateTime, fmtNum, loadOriginalPhoto, loadPhotoForEdit, resizeImage, saveOriginalPhoto } from '@/lib/client';
-import { canEditProject } from '@/lib/can';
+import { canEditProject, canEditProjectNo } from '@/lib/can';
 import { upcomingReels } from '@/lib/metrics';
 import { COUNTRIES } from '@/lib/countries';
 import { ImageCropper } from './ImageCropper';
@@ -42,7 +42,7 @@ export function ProjectDetail({ id, onClose }: { id: string | null; onClose: () 
   const asg = useMemo(() => data.assignments.filter((a) => a.project_id === id), [data.assignments, id]);
   const mgrs = asg.filter((a) => a.role === 'manager'), coords = asg.filter((a) => a.role === 'coordinator'), members = asg.filter((a) => a.role === 'member');
   const scope = canEditProject(me, mgrs.map((a) => a.employee_id), coords.map((a) => a.employee_id));
-  const can = (f: string) => ({ full: ['project_no', 'typicality', 'function_type', 'coordination_type', 'bim_standards', 'scope_items', 'scope_site', 'name', 'cde', 'type', 'deltek_number', 'project_manager', 'technical_manager', 'client', 'country', 'city', 'revit_version', 'forma_url', 'forma_email', 'stages', 'lods', 'built_up_area', 'plot_area', 'status', 'notes'], manager: ['typicality', 'function_type', 'coordination_type', 'bim_standards', 'scope_items', 'scope_site', 'name', 'cde', 'type', 'deltek_number', 'project_manager', 'technical_manager', 'client', 'country', 'city', 'revit_version', 'forma_url', 'forma_email', 'stages', 'lods', 'built_up_area', 'plot_area', 'status', 'notes'], coordinator: ['notes'], none: [] } as any)[scope].includes(f);
+  const can = (f: string) => ({ full: ['project_no', 'typicality', 'function_type', 'coordination_type', 'bim_standards', 'scope_items', 'scope_site', 'name', 'cde', 'type', 'deltek_number', 'project_manager', 'technical_manager', 'client', 'country', 'city', 'revit_version', 'forma_url', 'forma_email', 'stages', 'lods', 'built_up_area', 'plot_area', 'status', 'notes'], manager: ['typicality', 'function_type', 'coordination_type', 'bim_standards', 'scope_items', 'scope_site', 'name', 'cde', 'type', 'deltek_number', 'project_manager', 'technical_manager', 'client', 'country', 'city', 'revit_version', 'forma_url', 'forma_email', 'stages', 'lods', 'built_up_area', 'plot_area', 'status', 'notes'], coordinator: ['notes'], none: [] } as any)[scope].includes(f) || (f === 'project_no' && canEditProjectNo(me));   /* every engineer on the org chart may fill in the project number */
   // Forma URL / e-mail show as clickable links until the user presses Edit (or starts typing in them)
   const linkMode = (f: 'forma_url' | 'forma_email') => !!(p as any)?.[f] && !fe[f] && !(edit && f in edit);
   const team = new Set(asg.map((a) => a.employee_id));
@@ -148,8 +148,8 @@ export function ProjectDetail({ id, onClose }: { id: string | null; onClose: () 
             <select className="input" disabled={!can('status')} value={'status' in E ? E.status : p.status} onChange={(e) => setEdit({ ...E, status: e.target.value as Status })}>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select></Field>
           <div className="col-span-2"><Field label="Notes"><textarea rows={2} className="input" disabled={!can('notes')} value={('notes' in E ? E.notes : p.notes) ?? ''} onChange={(e) => setEdit({ ...E, notes: e.target.value })} /></Field></div>
         </div>
-        {scope !== 'none' && <p className={`text-xs ${saveState === 'error' ? 'text-red-600' : 'text-slate-500'}`} role="status" aria-live="polite">{saveState === 'saving' || (edit && saveState !== 'error') ? 'Saving…' : saveState === 'error' ? <>Could not save. <button className="underline" onClick={() => void save()}>Try again</button></> : saveState === 'saved' ? '✓ All changes saved' : 'Changes are saved automatically.'}</p>}
-        {scope === 'none' && <p className="text-xs text-slate-500">You have view-only access to this project.</p>}
+        {(scope !== 'none' || canEditProjectNo(me)) && <p className={`text-xs ${saveState === 'error' ? 'text-red-600' : 'text-slate-500'}`} role="status" aria-live="polite">{saveState === 'saving' || (edit && saveState !== 'error') ? 'Saving…' : saveState === 'error' ? <>Could not save. <button className="underline" onClick={() => void save()}>Try again</button></> : saveState === 'saved' ? '✓ All changes saved' : 'Changes are saved automatically.'}</p>}
+        {scope === 'none' && <p className="text-xs text-slate-500">{canEditProjectNo(me) ? 'You can fill in or correct the project number. The rest of this project is view-only for you.' : 'You have view-only access to this project.'}</p>}
         <AccPanel projectId={p.id} />
 
         <div className="grid grid-cols-2 gap-3 text-sm">

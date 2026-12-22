@@ -9,7 +9,7 @@ import { api, fmtDate, fmtDateTime, loadOriginalPhoto, loadPhotoForEdit, resizeI
 import { chainToRoot } from '@/lib/metrics';
 import { CARD_H, CARD_W, descendants, layoutTree, type OrgMode } from '@/lib/orgLayout';
 import type { Employee } from '@/lib/types';
-import { isAdmin } from '@/lib/can';
+import { canEditOwnEmployee, isAdmin } from '@/lib/can';
 import { ImageCropper } from '@/components/ImageCropper';
 import { isResigned, onChart } from '@/lib/resign';
 
@@ -245,6 +245,7 @@ export default function OrgPage() {
           {canUpload(detail) && <EmployeeHr id={detail.id} />}
           {detail.notes && <p className="rounded bg-slate-50 p-3 text-sm">{detail.notes}</p>}
           {detail.resigned_at && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Resigned on {fmtDate(detail.resigned_at)}{detail.last_working_day ? `, last working day ${fmtDate(detail.last_working_day)}` : ''}. Not shown on the org chart; all records are kept.{admin && detail.resign_note ? <><br /><span className="text-amber-800">Note: {detail.resign_note}</span></> : null}</p>}
+          {!admin && !detail.resigned_at && canEditOwnEmployee(me, detail.id) && <div><button className="btn-primary btn-sm" onClick={() => setEditing({ ...detail, _self: true } as any)}>Edit my information</button></div>}
           {admin && detail.resigned_at && <div className="flex flex-wrap gap-2"><button className="btn-secondary btn-sm" onClick={() => setEditing({ ...detail })}>Edit details</button>
             <button className="btn-primary btn-sm" onClick={async () => { try { await api(`/api/employees/${detail.id}/resign`, { method: 'DELETE' }); toast(`${detail.name} is back on the org chart`); refresh(); } catch (e: any) { toast(e.message, 'err'); } }}><Undo2 size={14} />Reinstate</button></div>}
           {admin && !detail.resigned_at && <div className="flex flex-wrap gap-2"><button className="btn-secondary btn-sm" onClick={() => setEditing({ ...detail })}>Edit / transfer</button>
@@ -277,7 +278,7 @@ export default function OrgPage() {
           : <p className="text-sm text-slate-500">Nobody is marked as resigned.</p>}
       </Modal>
       {cropFor && <ImageCropper file={cropFor.file} title="Crop photo" outWidth={600} aspects={[{ label: 'Square', value: 1 }]} onCancel={() => setCropFor(null)} onDone={async (b, n) => { const { id, file, orig } = cropFor; setCropFor(null); try { await uploadPhotoBlob(id, b, n); if (orig) await saveOriginalPhoto('employee', id, file).catch(() => {}); toast('Photo saved'); refresh(); } catch (e: any) { toast(e.message, 'err'); } }} />}
-      {editing && <EmployeeForm init={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); refresh(); }} />}
+      {editing && <EmployeeForm init={editing} self={!admin && !!(editing as any)._self} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); refresh(); }} />}
     </>
   );
 }
@@ -304,7 +305,8 @@ function ResignDialog({ e, reports, managerName, projects, onClose, onDone }: { 
   </Modal>);
 }
 
-function EmployeeForm({ init, onClose, onSaved }: { init: Partial<Employee> & { _new?: boolean }; onClose: () => void; onSaved: () => void }) {
+/** `self`: an engineer edits his own record: only contact and personal data can be changed; name, ID, job title, category, e-mail, reporting line and notes stay with the Administrator. */
+function EmployeeForm({ init, self = false, onClose, onSaved }: { init: Partial<Employee> & { _new?: boolean }; self?: boolean; onClose: () => void; onSaved: () => void }) {
   const { data } = useApp(); const toast = useToast();
   const [f, setF] = useState({ employee_code: init.employee_code ?? '', name: init.name ?? '', job_title: init.job_title ?? '', job_category: init.job_category ?? 'bim_coordinator', discipline: init.discipline ?? '', year_value: init.year_value ?? ('' as any), team_location: init.team_location ?? '', email: init.email ?? '', mobile: init.mobile ?? '', ext: init.ext ?? '', notes: init.notes ?? '', reports_to: init.reports_to ?? '', birth_date: '', gender: '', job_start_date: '', education: Array.from({ length: 4 }, (_, i) => init.education?.[i] ?? { degree: '', major: '', university: '', year: '' }) });
   const [busy, setBusy] = useState(false); const [hrLoaded, setHrLoaded] = useState(!!init._new); // birthday / gender / job start date are private: loaded separately
@@ -337,7 +339,8 @@ function EmployeeForm({ init, onClose, onSaved }: { init: Partial<Employee> & { 
   const save = async () => {
     setBusy(true);
     try {
-      const body: any = { employee_code: f.employee_code || null, name: f.name, job_title: f.job_title, job_category: f.job_category, discipline: f.discipline || null, year_value: f.year_value === '' ? null : Number(f.year_value), team_location: f.team_location || null, email: f.email.trim() || null, mobile: f.mobile.trim() || null, ext: f.ext.trim() || null, notes: f.notes || null, reports_to: f.reports_to || null, education: f.education, ...(hrLoaded ? { birth_date: f.birth_date || null, gender: f.gender || null, job_start_date: f.job_start_date || null, other_certificates: others } : {}) };
+      const personal: any = { discipline: f.discipline || null, year_value: f.year_value === '' ? null : Number(f.year_value), team_location: f.team_location || null, mobile: f.mobile.trim() || null, ext: f.ext.trim() || null, education: f.education, ...(hrLoaded ? { birth_date: f.birth_date || null, gender: f.gender || null, job_start_date: f.job_start_date || null, other_certificates: others } : {}) };
+      const body: any = self ? personal : { employee_code: f.employee_code || null, name: f.name, job_title: f.job_title, job_category: f.job_category, discipline: f.discipline || null, year_value: f.year_value === '' ? null : Number(f.year_value), team_location: f.team_location || null, email: f.email.trim() || null, mobile: f.mobile.trim() || null, ext: f.ext.trim() || null, notes: f.notes || null, reports_to: f.reports_to || null, education: f.education, ...(hrLoaded ? { birth_date: f.birth_date || null, gender: f.gender || null, job_start_date: f.job_start_date || null, other_certificates: others } : {}) };
       let id = init.id as string | undefined;
       if (init._new) id = (await api<{ id: string }>('/api/employees', { body })).id; else await api(`/api/employees/${init.id}`, { method: 'PATCH', body });
       let photoErr = '';
@@ -348,22 +351,23 @@ function EmployeeForm({ init, onClose, onSaved }: { init: Partial<Employee> & { 
   };
   return (
     <>
-    <Modal open onClose={onClose} wide title={init._new ? 'Add employee' : `Edit ${init.name}`} footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy || !f.name || !f.job_title} onClick={save}>Save</button></>}>
+    <Modal open onClose={onClose} wide title={init._new ? 'Add employee' : self ? 'Edit my information' : `Edit ${init.name}`} footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" disabled={busy || !f.name || !f.job_title} onClick={save}>Save</button></>}>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Field label="Name"><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-        <Field label="Employee ID" hint="Leave blank if not supplied."><input className="input" value={f.employee_code} onChange={(e) => setF({ ...f, employee_code: e.target.value })} /></Field>
-        <Field label="Job title"><input list="titles" className="input" value={f.job_title} onChange={(e) => setF({ ...f, job_title: e.target.value })} /><datalist id="titles">{titles.map((t) => <option key={t} value={t} />)}</datalist></Field>
-        <Field label="Category"><select className="input" value={f.job_category} onChange={(e) => setF({ ...f, job_category: e.target.value as any })}>{Object.entries(CAT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+        {self && <p className="rounded-lg bg-brand-50 p-3 text-sm text-slate-700 sm:col-span-2">You can update your contact and personal details. They also fill <b>My profile</b> and the details sent with your tickets. The greyed fields (name, employee ID, job title, category, e-mail, reporting line) are managed by the Administrator.</p>}
+        <Field label="Name"><input className="input" disabled={self} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
+        <Field label="Employee ID" hint="Leave blank if not supplied."><input className="input" disabled={self} value={f.employee_code} onChange={(e) => setF({ ...f, employee_code: e.target.value })} /></Field>
+        <Field label="Job title"><input list="titles" className="input" disabled={self} value={f.job_title} onChange={(e) => setF({ ...f, job_title: e.target.value })} /><datalist id="titles">{titles.map((t) => <option key={t} value={t} />)}</datalist></Field>
+        <Field label="Category"><select className="input" disabled={self} value={f.job_category} onChange={(e) => setF({ ...f, job_category: e.target.value as any })}>{Object.entries(CAT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
         <Field label="Discipline"><input className="input" value={f.discipline} onChange={(e) => setF({ ...f, discipline: e.target.value })} /></Field>
-        <Field label="Year (as shown on the chart)"><input type="number" className="input" value={f.year_value} onChange={(e) => setF({ ...f, year_value: e.target.value as any })} /></Field>
-        <Field label="Email" hint="Work e-mail. It becomes the sign-in name when a portal user is created for this person."><input type="email" className="input" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
+        <Field label="Year (as shown on the chart)" hint={self ? 'Your graduation year if you have no education rows below.' : undefined}><input type="number" className="input" value={f.year_value} onChange={(e) => setF({ ...f, year_value: e.target.value as any })} /></Field>
+        <Field label="Email" hint="Work e-mail. It becomes the sign-in name when a portal user is created for this person."><input type="email" className="input" disabled={self} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
         <Field label="Mobile no."><input type="tel" className="input" value={f.mobile} onChange={(e) => setF({ ...f, mobile: e.target.value })} /></Field>
         <Field label="Ext. no."><input className="input" value={f.ext} onChange={(e) => setF({ ...f, ext: e.target.value })} /></Field>
         <Field label="Birthday"><input type="date" className="input" value={f.birth_date} disabled={!hrLoaded} onChange={(e) => setF({ ...f, birth_date: e.target.value })} /></Field>
         <Field label="Gender"><select className="input" value={f.gender} disabled={!hrLoaded} onChange={(e) => setF({ ...f, gender: e.target.value })}><option value="">—</option><option>Male</option><option>Female</option></select></Field>
         <Field label="Job start date"><input type="date" className="input" value={f.job_start_date} disabled={!hrLoaded} onChange={(e) => setF({ ...f, job_start_date: e.target.value })} /></Field>
         <Field label="Team location"><input className="input" placeholder="NC / SV / Alex" value={f.team_location} onChange={(e) => setF({ ...f, team_location: e.target.value })} /></Field>
-        <Field label="Reports to"><select className="input" value={f.reports_to} onChange={(e) => setF({ ...f, reports_to: e.target.value })}><option value="">(nobody — top of chart)</option>{data.employees.filter((e) => !blockedIds.has(e.id) && !isResigned(e)).map((e) => <option key={e.id} value={e.id}>{e.name} — {e.job_title}</option>)}</select></Field>
+        <Field label="Reports to"><select className="input" disabled={self} value={f.reports_to} onChange={(e) => setF({ ...f, reports_to: e.target.value })}><option value="">(nobody — top of chart)</option>{data.employees.filter((e) => !blockedIds.has(e.id) && !isResigned(e)).map((e) => <option key={e.id} value={e.id}>{e.name} — {e.job_title}</option>)}</select></Field>
         <div className="flex items-center gap-4 sm:col-span-2">
           {preview ? <img src={preview} alt="Selected photo" className="h-24 w-24 rounded-xl object-cover ring-1 ring-slate-200" /> : <span className="flex h-24 w-24 items-center justify-center rounded-xl bg-slate-100 text-xs text-slate-400">No photo</span>}
           <Field label="Photo (optional)" hint="PNG, JPEG or WebP. It is resized automatically."><input type="file" accept="image/png,image/jpeg,image/webp" className="text-sm" onChange={(e) => { const f = e.target.files?.[0] ?? null; e.target.value = ''; if (f) setCropNew(f); }} /></Field>
@@ -388,7 +392,7 @@ function EmployeeForm({ init, onClose, onSaved }: { init: Partial<Employee> & { 
             <div className="mt-1 flex flex-wrap items-center gap-2"><select className="input w-44" value={docType} onChange={(e) => setDocType(e.target.value)} aria-label="Document type">{['National ID', 'Passport', 'Other'].map((t) => <option key={t}>{t}</option>)}</select>
               <button type="button" className="btn-secondary btn-sm" disabled={upBusy || !init.id} title={init.id ? '' : 'Save the employee first, then edit to upload'} onClick={() => askFile('doc')}><ImagePlus size={14} />{upBusy ? 'Uploading…' : 'Upload document'}</button><span className="text-xs text-slate-400">PDF, Word or image, up to 4 MB</span></div></div>
           <input ref={fileIn} type="file" hidden accept=".pdf,.doc,.docx,image/png,image/jpeg,image/webp" onChange={(e) => { const f2 = e.target.files?.[0]; e.target.value = ''; if (f2) onFile(f2); }} /></div>
-        <div className="sm:col-span-2"><Field label="Notes"><textarea className="input" rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field></div>
+        {!self && <div className="sm:col-span-2"><Field label="Notes"><textarea className="input" rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field></div>}
       </div>
     </Modal>
     {cropNew && <ImageCropper file={cropNew} title="Crop photo" outWidth={600} aspects={[{ label: 'Square', value: 1 }]} onCancel={() => setCropNew(null)} onDone={(b, n) => { setPhoto(new File([b], n, { type: 'image/jpeg' })); setCropNew(null); }} />}

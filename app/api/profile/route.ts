@@ -1,22 +1,23 @@
 import { handle, json, ok } from '@/lib/api';
 import { ApiError, requireUser } from '@/lib/auth';
 import { audit, tx } from '@/lib/db';
-import { getProfile } from '@/lib/profileServer';
-import { cleanProfile, missingFields, profileComplete, profileRequired, validateProfile } from '@/lib/profile';
+import { getProfile, orgRecordOf } from '@/lib/profileServer';
+import { cleanProfile, mergeProfile, missingFields, profileComplete, profileRequired, validateProfile } from '@/lib/profile';
 
 export const dynamic = 'force-dynamic';
 
 /** The signed-in person's own profile, whether it is complete, and whether he must complete it before sending tickets, ideas or messages. */
 export async function GET() {
   return handle(async () => {
-    const me = await requireUser(); const p = await getProfile(me.id); const complete = p.saved && profileComplete(p);
-    return ok({ profile: p, complete, required: profileRequired(me), missing: complete ? [] : missingFields(p) });
+    const me = await requireUser(); const p = await getProfile(me.id); const complete = (p.saved || p.linked) && profileComplete(p);
+    return ok({ profile: p, complete, required: profileRequired(me), missing: complete ? [] : missingFields(p), locked: p.locked, linked: p.linked });
   });
 }
 /** Saves the person's own profile (never somebody else's). Every field is mandatory except the mobile number. */
 export async function PUT(req: Request) {
   return handle(async () => {
-    const me = await requireUser(); const p = cleanProfile(await json(req));
+    const me = await requireUser(); const sent = cleanProfile(await json(req));
+    const p = mergeProfile(sent, await orgRecordOf(me.id)).profile;   /* the fields that come from the org chart cannot be overwritten here: change them in the Org Chart tab */
     const bad = validateProfile(p); if (bad) throw new ApiError(400, bad);
     await tx(async (c) => {
       await c.query('update users set full_name=$2 where id=$1', [me.id, p.full_name]);

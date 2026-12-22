@@ -1,10 +1,11 @@
 // BIM Process Map: the "Design Stage BIM Workflow" as data (lanes, nodes, connectors). Every node and connector has an id, so the
 // diagram is drawn from this list (not from a picture) and each node carries its own status. Pure; unit tested.
 // Coordinates are in diagram units (the original sheet was ~2000 x 820).
-export const PROCESS_STATUSES = ['Not Started', 'In Progress', 'On Hold', 'Completed'] as const;
+/** 'Not Applicable' = the activity does not exist on this building/project: it never blocks a later activity and is left out of every progress percentage. */
+export const PROCESS_STATUSES = ['Not Started', 'In Progress', 'On Hold', 'Completed', 'Not Applicable'] as const;
 export type ProcessStatus = (typeof PROCESS_STATUSES)[number];
-export const PROCESS_COLORS: Record<ProcessStatus, string> = { 'Not Started': '#8b95a5', 'In Progress': '#1f6fc9', 'On Hold': '#f59e0b', Completed: '#2fa24f' };
-export const PROCESS_COLOR_NAMES: Record<ProcessStatus, string> = { 'Not Started': 'Grey', 'In Progress': 'Blue', 'On Hold': 'Amber', Completed: 'Green' };
+export const PROCESS_COLORS: Record<ProcessStatus, string> = { 'Not Started': '#8b95a5', 'In Progress': '#1f6fc9', 'On Hold': '#f59e0b', Completed: '#2fa24f', 'Not Applicable': '#8b6fc7' };
+export const PROCESS_COLOR_NAMES: Record<ProcessStatus, string> = { 'Not Started': 'Grey', 'In Progress': 'Blue', 'On Hold': 'Amber', Completed: 'Green', 'Not Applicable': 'Purple' };
 
 export interface Lane { id: string; label: string; y0: number; y1: number }
 export const LANES: Lane[] = [
@@ -277,8 +278,8 @@ export const statusOf = (s: StateMap, id: string): ProcessStatus => s[id]?.statu
 /** Rework connectors (labelled "No") go back to an earlier step; every other incoming connector is a prerequisite. */
 export const PREREQS: Map<string, string[]> = (() => { const m = new Map<string, string[]>(); for (const e of EDGES) { if (e.label === 'No') continue; (m.get(e.to) ?? m.set(e.to, []).get(e.to)!).push(e.from); } return m; })();
 export const STARTED: ProcessStatus[] = ['In Progress', 'Completed'];
-/** Previous activities that are not Completed yet. */
-export const unmetPrereqs = (s: StateMap, id: string, skip: ReadonlySet<string> = NO_SKIP): string[] => (PREREQS.get(id) ?? []).filter((p) => !skip.has(p) && statusOf(s, p) !== 'Completed');
+/** Previous activities that are not Completed yet (a Not Applicable activity does not hold the next one back). */
+export const unmetPrereqs = (s: StateMap, id: string, skip: ReadonlySet<string> = NO_SKIP): string[] => (PREREQS.get(id) ?? []).filter((p) => !skip.has(p) && statusOf(s, p) !== 'Completed' && statusOf(s, p) !== 'Not Applicable');
 /** A gate answered "No" sends the work back: the "No" target(s) and every activity between them and the gate, plus the activities feeding the gate when no loop exists. */
 export function reworkSet(gateId: string): string[] {
   const fwd = new Map<string, string[]>(), back = new Map<string, string[]>();
@@ -301,11 +302,11 @@ export function alarmsOf(s: StateMap, skip: ReadonlySet<string> = NO_SKIP): Reco
   return out;
 }
 export function phaseProgress(s: StateMap, skip: ReadonlySet<string> = NO_SKIP) {
-  return PHASES.map((p) => { const ns = NODES.filter((n) => !skip.has(n.id) && phaseOf(n).id === p.id); const done = ns.filter((n) => statusOf(s, n.id) === 'Completed' && !isRejected(s, n.id)).length; return { ...p, total: ns.length, done, pct: ns.length ? Math.round((done / ns.length) * 100) : 0 }; });
+  return PHASES.map((p) => { const ns = NODES.filter((n) => !skip.has(n.id) && phaseOf(n).id === p.id && statusOf(s, n.id) !== 'Not Applicable'); const done = ns.filter((n) => statusOf(s, n.id) === 'Completed' && !isRejected(s, n.id)).length; return { ...p, total: ns.length, done, pct: ns.length ? Math.round((done / ns.length) * 100) : 0 }; });
 }
 export function progressOf(s: StateMap, skip: ReadonlySet<string> = NO_SKIP) {
-  const by: Record<ProcessStatus, number> = { 'Not Started': 0, 'In Progress': 0, 'On Hold': 0, Completed: 0 };
-  const total = NODES.filter((n) => !skip.has(n.id)).length;
+  const by: Record<ProcessStatus, number> = { 'Not Started': 0, 'In Progress': 0, 'On Hold': 0, Completed: 0, 'Not Applicable': 0 };
   for (const n of NODES) if (!skip.has(n.id)) by[statusOf(s, n.id)]++;
+  const total = NODES.filter((n) => !skip.has(n.id)).length - by['Not Applicable'];   /* progress counts only the activities that apply */
   return { total, by, pct: total ? Math.round((by.Completed / total) * 100) : 0 };
 }

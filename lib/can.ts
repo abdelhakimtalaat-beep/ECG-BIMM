@@ -1,6 +1,6 @@
 // Client-side mirror of the server rules (lib/rules.ts), used only to show/hide controls.
 import type { Me } from './types';
-import { canEditReel as _er2, canEditOwnReel as _eo, canCreateProject as _cp, canEditReels as _er, isAdminRole, projectScopeFor } from './rules.ts';
+import { canEditProjectNo as _pn, canEditOwnEmployee as _oe, canEditReel as _er2, canEditOwnReel as _eo, canCreateProject as _cp, canEditReels as _er, isAdminRole, projectScopeFor } from './rules.ts';
 export const isAdmin = (u: Me | null) => isAdminRole(u?.role);
 export const canManageData = isAdmin;
 export const canCreateProjects = (u: Me | null) => _cp(u?.role);
@@ -11,3 +11,7 @@ export const canEditOwnReel = (u: Me | null, r: { status: string; employee_id: s
 export function canEditProject(u: Me | null, managerIds: string[] = [], coordIds: string[] = []): 'full' | 'manager' | 'coordinator' | 'none' {
   return projectScopeFor(u?.role, !!u?.employee_id && (u.role === 'bim_coordinator' ? coordIds : managerIds).includes(u.employee_id));
 }
+/** Every engineer on the org chart may fill in / correct a project number (server rule in lib/rules.ts). */
+export const canEditProjectNo = (u: Me | null) => _pn(u?.role, !!u?.employee_id);
+/** An engineer edits his own org-chart record (contact and personal data only). */
+export const canEditOwnEmployee = (u: Me | null, employeeId: string) => _oe(u?.role, u?.employee_id, employeeId);

@@ -15,7 +15,7 @@ import { NODES, PHASES, phaseOf, PROCESS_COLORS, STARTED, alarmsOf, reworkSet, u
 interface Content { id: string; name: string; kind: string }
 interface Building { id: string; content_id: string; name: string; kind: string }
 interface Row { building_id: string; node_key: string; status: ProcessStatus; comment: string | null; outcome?: 'yes' | 'no' | null; outcome_date?: string | null; updated_by: string | null; updated_at: string }
-interface Summary { project_id: string; buildings: number; done: number; doing: number; hold: number }
+interface Summary { project_id: string; buildings: number; done: number; doing: number; hold: number; na?: number }
 
 const Legend = () => <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs" aria-label="Status colours">{PROCESS_STATUSES.map((s) => <span key={s} className="flex items-center gap-1.5"><span className="h-3 w-3 rounded" style={{ background: PROCESS_COLORS[s] }} />{PROCESS_COLOR_NAMES[s]} — {s}</span>)}</div>;
 const Bar = ({ pct }: { pct: number }) => <span className="flex h-2 w-32 overflow-hidden rounded-full bg-slate-200" title={`${pct}% of the activities completed`}><span style={{ width: `${pct}%`, background: PROCESS_COLORS.Completed }} /></span>;
@@ -49,7 +49,7 @@ export default function ProcessMapPage() {
       </div>
       {!sum ? <Spinner /> : !list.length ? <Empty title="No projects match" /> : (
         <div className="card max-h-[calc(100vh-17rem)] overflow-auto"><table className="w-full text-left"><thead><tr>{['Project No.', 'Project name', 'BIM Manager', 'Status', 'Buildings on the map', 'Progress', 'In progress', 'On hold'].map((h) => <th key={h} className="th sticky top-0 z-10">{h}</th>)}</tr></thead><tbody>{list.map((p) => {
-          const s = sumBy.get(p.id); const tot = (s?.buildings ?? 0) * perB; const pct = tot ? Math.round((s!.done / tot) * 100) : 0;
+          const s = sumBy.get(p.id); const tot = Math.max(0, (s?.buildings ?? 0) * perB - (s?.na ?? 0)); const pct = tot ? Math.round((s!.done / tot) * 100) : 0;
           return (<tr key={p.id} className="cursor-pointer border-t border-slate-100 hover:bg-brand-50" onClick={() => setPid(p.id)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setPid(p.id)}>
             <td className="td whitespace-nowrap">{p.project_no ?? '—'}</td><td className="td min-w-[16rem] font-medium text-brand-900">{p.name}</td><td className="td whitespace-nowrap text-xs">{(mgrsOf.get(p.id) ?? []).map((i) => empName.get(i)).filter(Boolean).join(', ') || '—'}</td><td className="td"><StatusBadge status={p.status} /></td>
             <td className="td text-center">{s?.buildings ?? 0}</td><td className="td"><span className="flex items-center gap-2"><Bar pct={pct} /><span className="text-xs">{tot ? `${pct}%` : '—'}</span></span></td>
