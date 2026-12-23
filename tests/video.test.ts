@@ -25,3 +25,11 @@ test('SharePoint / OneDrive: share links open in a new tab, the Embed address pl
   assert.equal(videoSrc('https://1drv.ms/v/s!Abc')!.kind, 'external'); assert.equal(videoSrc('https://onedrive.live.com/embed?cid=1&resid=2')!.kind, 'embed');
   assert.equal(videoSrc('https://x.sharepoint.com/sites/a/Shared%20Documents/lesson.mp4')!.kind, 'file');   // a direct .mp4 link is still tried in a <video>
 });
+
+test('SharePoint video links: every /:v:/ type is tried inline, named-people links get a clear hint', () => {
+  const g = videoSrc('https://x-my.sharepoint.com/:v:/g/personal/a_b_com/Eid?e=1')!; assert.equal(g.kind, 'file'); assert.match(g.note ?? '', /Anyone with the link/);
+  const r = videoSrc('https://x-my.sharepoint.com/:v:/r/personal/a_b_com/Documents/Session%2008.mp4?csf=1&e=1')!;   // ends in .mp4: played directly, as before
+  assert.equal(r.kind, 'file');
+  const r2 = videoSrc('https://x-my.sharepoint.com/:v:/r/personal/a_b_com/Eid?e=1')!; assert.equal(r2.kind, 'file'); assert.match(r2.note ?? '', /named people/); assert.equal(new URL(r2.src).searchParams.get('download'), '1');
+  assert.equal(videoSrc('https://x-my.sharepoint.com/:w:/g/personal/a_b_com/Edoc')!.kind, 'external');
+});

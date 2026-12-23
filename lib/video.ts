@@ -23,8 +23,12 @@ export function videoSrc(raw: string | null | undefined): VideoSrc | null {
   if (/(^|\.)sharepoint\.com$/.test(host) || host === 'onedrive.live.com' || host === '1drv.ms') {
     const framable = /\/_layouts\/15\/embed\.aspx$/i.test(u.pathname) || (host === 'onedrive.live.com' && /^\/embed\b/i.test(u.pathname));
     if (framable) return { kind: 'embed', src: url, open: url };
-    /* An "Anyone with the link" video link (/:v:/g/…) with download=1 redirects to the file itself, which a <video> can stream. The page falls back to the new-tab card when it cannot (link limited to named people, or blocked by the tenant). */
-    if (/^\/:v:\/[gs]\//i.test(u.pathname)) { const f = new URL(url); f.searchParams.set('download', '1'); return { kind: 'file', src: f.toString(), open: url, note: 'The video could not be played inside the portal. Make sure the SharePoint / OneDrive link is set to "Anyone with the link - Can view", or use the button below.' }; }
+    /* A video share link (/:v:/g/ = Anyone, /:v:/s/ = site, /:v:/r/ = named people) with download=1 redirects to the file itself, which a <video> can stream.
+       Only "Anyone with the link" works for everybody; the page falls back to the new-tab card when the browser cannot play it. */
+    const kindOf = /^\/:v:\/([a-z])\//i.exec(u.pathname)?.[1]?.toLowerCase();
+    if (kindOf) { const f = new URL(url); f.searchParams.set('download', '1');
+      const note = kindOf === 'r' ? 'This link is limited to named people, so it cannot play inside the portal. In OneDrive choose Share > Anyone with the link > Can view, copy the new link and paste it as the video link.' : 'The video could not be played inside the portal. Check that the link is set to "Anyone with the link - Can view" and that the company allows it; otherwise use the button below.';
+      return { kind: 'file', src: f.toString(), open: url, note }; }
     return { kind: 'external', src: url, open: url, note: 'To play it on this page, open the video in SharePoint, choose Share > Embed, and paste the address that appears after src= (it contains /_layouts/15/embed.aspx) as the video link.' };
   }
   if (NO_FRAME.test(host)) return { kind: 'external', src: url, open: url };
