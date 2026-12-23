@@ -29,7 +29,8 @@ export default function CoursesPage() {
   const course = useMemo(() => inSec.find((c) => c.id === sel) ?? null, [inSec, sel]);
   useEffect(() => { setIdx(0); }, [sel]);
   const session = course?.sessions[idx] ?? null;
-  const link = session?.video_url || course?.video_url || null; const src = videoSrc(link);
+  const link = session?.video_url || course?.video_url || null; const [failed, setFailed] = useState<string | null>(null);
+  const raw = videoSrc(link); const src = raw && raw.kind === 'file' && failed === raw.src ? { ...raw, kind: 'external' as const } : raw;   /* a file that cannot be streamed falls back to the new-tab card */
   const copyPath = async () => { try { await navigator.clipboard.writeText(course!.server_path!); toast('Path copied'); } catch { toast('Could not copy. Select the path and copy it.', 'err'); } };
 
   return (
@@ -50,7 +51,7 @@ export default function CoursesPage() {
               <div className="relative aspect-video overflow-hidden rounded-3xl border-2 border-slate-400 bg-slate-900" aria-label="Video screen">
                 {!src ? <div className="flex h-full flex-col items-center justify-center gap-2 text-slate-300"><Play size={40} /><p className="text-sm">{link ? 'This link cannot be shown here' : 'No video link has been added yet'}</p></div>
                   : src.kind === 'external' ? <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-slate-200"><Play size={44} /><p className="max-w-md text-sm text-slate-300">This video is on <b>{new URL(src.open).hostname}</b>, which does not allow it to be shown inside another page.</p>{src.note && <p className="max-w-md text-xs text-slate-400">{src.note}</p>}<a className="btn-primary" href={src.open} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} />Play in a new tab</a></div>
-                  : src.kind === 'file' ? <video key={src.src} className="h-full w-full" src={src.src} controls autoPlay={false} playsInline />
+                  : src.kind === 'file' ? <video key={src.src} className="h-full w-full" src={src.src} controls autoPlay={false} playsInline onError={() => setFailed(src.src)} />
                   : <iframe key={src.src} className="h-full w-full" src={src.src} title={session?.title || course.title} allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowFullScreen referrerPolicy="no-referrer" />}
               </div>
               {src && src.kind !== 'external' && <p className="mt-2 text-xs text-slate-500">Video does not play? <a className="inline-flex items-center gap-1 font-medium text-brand-700 underline" href={src.open} target="_blank" rel="noopener noreferrer"><ExternalLink size={12} />Open it in a new tab</a></p>}

@@ -9,9 +9,19 @@ test('video links: files, YouTube, Vimeo, Drive, others, invalid', () => {
   assert.equal(videoSrc('https://www.youtube.com/shorts/abcDEF12345')!.src, 'https://www.youtube-nocookie.com/embed/abcDEF12345');
   assert.equal(videoSrc('https://vimeo.com/123456')!.src, 'https://player.vimeo.com/video/123456');
   assert.equal(videoSrc('https://drive.google.com/file/d/AbC_1-x/view?usp=sharing')!.src, 'https://drive.google.com/file/d/AbC_1-x/preview');
-  assert.deepEqual(videoSrc('https://ecg.sharepoint.com/sites/bim/video'), { kind: 'embed', src: 'https://ecg.sharepoint.com/sites/bim/video', open: 'https://ecg.sharepoint.com/sites/bim/video' });
+  assert.equal(videoSrc('https://ecg.sharepoint.com/sites/bim/video')!.kind, 'external');   // a SharePoint page refuses to be framed
   assert.equal(videoSrc('https://acc.autodesk.com/docs/files/projects/1?folderUrn=x')!.kind, 'external');
   assert.equal(videoSrc('https://construction.autodesk.com/a')!.kind, 'external');
   assert.equal(videoSrc('https://notautodesk.com/a')!.kind, 'embed');
   for (const bad of ['', null, undefined, 'javascript:alert(1)', 'file:///c/a.mp4', '\\\\ecg-server\\share\\a.mp4', 'not a url']) assert.equal(videoSrc(bad as any), null, String(bad));
+});
+
+test('SharePoint / OneDrive: share links open in a new tab, the Embed address plays in the frame', () => {
+  const share = 'https://dorschholding-my.sharepoint.com/:v:/g/personal/a_ecgsa_com/EabcDEF?e=xyz&nav=eyJ';
+  const v = videoSrc(share)!; assert.equal(v.kind, 'file'); assert.equal(v.open, share); assert.equal(new URL(v.src).searchParams.get('download'), '1'); assert.equal(new URL(v.src).searchParams.get('e'), 'xyz'); assert.match(v.note ?? '', /Anyone with the link/);   // streamed through download=1; the page falls back to the new-tab card on error
+  const doc = videoSrc('https://dorschholding-my.sharepoint.com/:w:/g/personal/a_ecgsa_com/Edoc?e=1')!; assert.equal(doc.kind, 'external'); assert.match(doc.note ?? '', /Share > Embed/);
+  const emb = 'https://dorschholding-my.sharepoint.com/personal/a_ecgsa_com/_layouts/15/embed.aspx?UniqueId=1111&embed=%7B%7D';
+  assert.equal(videoSrc(emb)!.kind, 'embed'); assert.equal(videoSrc(emb)!.src, emb);
+  assert.equal(videoSrc('https://1drv.ms/v/s!Abc')!.kind, 'external'); assert.equal(videoSrc('https://onedrive.live.com/embed?cid=1&resid=2')!.kind, 'embed');
+  assert.equal(videoSrc('https://x.sharepoint.com/sites/a/Shared%20Documents/lesson.mp4')!.kind, 'file');   // a direct .mp4 link is still tried in a <video>
 });
