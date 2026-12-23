@@ -4,7 +4,7 @@ import { ChartBox, HBar } from '@/components/charts';
 import { Empty } from '@/components/ui';
 import { todayLocal } from '@/lib/client';
 import { aiNo, REQUESTER_BUCKETS, RD_BUCKETS, countBy, inRdBucket, inRequesterBucket, isOverdue, mgmtKpis, recurring, workload } from '@/lib/aiTickets';
-import { Progress, Tile, downloadCsv, type Ctx } from './shared';
+import { Progress, StatusPill, Tile, downloadCsv, type Ctx } from './shared';
 
 const bars = (l: { name: string; value: number }[]) => l.map((x) => ({ key: x.name, ...x }));
 const short = (s: string) => (s.length > 22 ? s.slice(0, 21) + '…' : s);
@@ -13,7 +13,13 @@ const short = (s: string) => (s.length > 22 ? s.slice(0, 21) + '…' : s);
 export function Dashboard({ ctx, go }: { ctx: Ctx; go: (page: string, bucket?: string) => void }) {
   const today = todayLocal(); const me = { id: ctx.meId, role: ctx.admin ? 'admin' : 'rd_engineer' }; const mine = useMemo(() => ctx.rows.filter((r) => r.requester_id === ctx.meId), [ctx.rows, ctx.meId]);
   const k = useMemo(() => mgmtKpis(ctx.rows, today), [ctx.rows, today]);
+  const latest = useMemo(() => [...ctx.rows].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 8), [ctx.rows]);
   return (<div className="space-y-6">
+    <section><div className="mb-2 flex items-center justify-between"><h2 className="text-sm font-semibold text-brand-900">Latest ideas from everyone</h2><button className="btn-ghost btn-sm" onClick={() => go(ctx.rd ? 'rd' : 'all')}>See all ideas</button></div>
+      {!latest.length ? <Empty title="No ideas yet" hint="Every idea submitted here is visible to all colleagues." /> :
+        <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">{latest.map((r) => <li key={r.id}><button type="button" className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-left text-sm hover:bg-slate-50" onClick={() => ctx.open(r.id)}>
+          <span className="font-mono text-xs text-slate-500">{aiNo(r.ticket_no, r.request_type)}</span><span className="font-medium text-slate-800">{r.title}</span><span className="text-xs text-slate-500">{r.request_type}</span><StatusPill s={r.status} />
+          <span className="ml-auto text-xs text-slate-500">{r.requester_name} · {String(r.created_at).slice(0, 10)} · {r.votes} {r.votes === 1 ? 'vote' : 'votes'}</span></button></li>)}</ul>}</section>
     <section><h2 className="mb-2 text-sm font-semibold text-brand-900">My requests</h2>
       {!mine.length ? <Empty title="You have not sent an AI request yet" hint="Use “Submit New Ticket” in the menu above to send your first idea." /> :
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{REQUESTER_BUCKETS.map(([key, label]) => { const n = mine.filter((t) => inRequesterBucket(key, t)).length; return <Tile key={key} label={label} value={n} tone={key === 'awaiting' && n ? 'amber' : key === 'completed' ? 'green' : 'brand'} onClick={() => go('mine')} />; })}</div>}</section>

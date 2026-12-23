@@ -22,7 +22,7 @@ export default function AiTicketsPage() {
   const pages = PAGES.filter(([, , who]) => who === 'all' || (who === 'rd' && rd) || (who === 'admin' && admin) || (who === 'general' && !rd) || (who === 'assigned' && !rd && (rows ?? []).some((r) => r.assignee_id === me.id)));
   const go = (p: string, b?: string) => { setPage(p); if (b) setBucket(b); };
   return (<div>
-    <PageHeader title="New Idea" subtitle="Ask the BIM R&D team for AI integrations, MCP Skills, workflow automation and research. Everything is tracked here from your idea to the released solution." />
+    <PageHeader title="New Idea" subtitle="Send your idea to the BIM R&D team: a new tool, an AI solution, an update to a BIM standard or any general idea. Every submitted idea is visible to all colleagues, and everything is tracked here from your idea to the released solution." />
     <nav className="mb-4 flex flex-wrap gap-1 border-b border-slate-200" role="tablist" aria-label="New Idea sections">{pages.map(([k, l]) => <button key={k} role="tab" aria-selected={page === k} onClick={() => setPage(k)} className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${page === k ? 'border-brand-600 text-brand-800' : 'border-transparent text-slate-600 hover:text-brand-700'}`}>{l}</button>)}</nav>
     {!rows ? <Spinner /> : <>
       {page === 'dashboard' && <Dashboard ctx={ctx} go={go} />}
