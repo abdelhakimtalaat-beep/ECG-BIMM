@@ -5,6 +5,7 @@ import { audit, one, q, tx } from '@/lib/db';
 import { later } from '@/lib/notify';
 import { parseWatchers, validateWatchers } from '@/lib/tickets';
 import { requireProfile } from '@/lib/profileServer';
+import { NOT_SAMPLE_FOR_GUEST } from '@/lib/ticketAccess';
 import { AI_PROJECT, SKILL_TYPES, aiNo, categoryOf, isRd, validateAiNew } from '@/lib/aiTickets';
 import { LIST_COLS, VOTES_COL, aiEvent, mailAi, mailAll, mailAiWatchers, team } from '@/lib/aiTicketsServer';
 
@@ -17,7 +18,7 @@ const body = z.object({ title: z.string(), category: z.string().nullish(), softw
 export async function GET() {
   return handle(async () => {
     const me = await requireTab('/ai-tickets'); const rd = isRd(me);
-    const rows = await q(`select ${LIST_COLS}, ${VOTES_COL}, exists (select 1 from ai_ticket_votes v where v.ticket_id=t.id and v.user_id=$1) as voted from ai_tickets t order by t.created_at desc limit 2000`, [me.id]);
+    const rows = await q(`select ${LIST_COLS}, ${VOTES_COL}, exists (select 1 from ai_ticket_votes v where v.ticket_id=t.id and v.user_id=$1) as voted from ai_tickets t where ${NOT_SAMPLE_FOR_GUEST} order by t.created_at desc limit 2000`, [me.id]);
     return ok({ tickets: rows, rd, admin: me.role === 'admin', me: { id: me.id }, engineers: rd ? (await team()).map((p) => ({ id: p.id, name: p.name })) : [] });
   });
 }

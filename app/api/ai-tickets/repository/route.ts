@@ -1,6 +1,7 @@
 import { handle, ok } from '@/lib/api';
 import { requireTab } from '@/lib/auth';
 import { q } from '@/lib/db';
+import { NOT_SAMPLE_FOR_GUEST } from '@/lib/ticketAccess';
 import { isRd, kindOf, stageOf, votable } from '@/lib/aiTickets';
 import { VOTES_COL } from '@/lib/aiTicketsServer';
 
@@ -16,7 +17,7 @@ export async function GET() {
     const me = await requireTab('/ai-tickets'); const rd = isRd(me);
     const rows = await q<any>(`select t.id, t.ticket_no, t.title, t.category, t.request_type, t.software, t.status, t.priority, t.requester_id, t.assignee_name, t.progress, t.description, t.eval_decision, t.eval_method, t.eval_solution, t.eval_delivery_date::text as eval_delivery_date,
         t.release_version, t.release_notes, t.documentation, t.user_guide, t.lessons_learned, t.released_at, t.deprecated_at, t.deprecated_reason, t.created_at, ${VOTES_COL},
-        exists (select 1 from ai_ticket_votes v where v.ticket_id=t.id and v.user_id=$1) as voted from ai_tickets t order by t.created_at desc limit 3000`, [me.id]);
+        exists (select 1 from ai_ticket_votes v where v.ticket_id=t.id and v.user_id=$1) as voted from ai_tickets t where ${NOT_SAMPLE_FOR_GUEST} order by t.created_at desc limit 3000`, [me.id]);
     const docs = await q<any>(`select f.id, f.ticket_id, f.attachment_id, f.filename, f.url, f.kind from ai_ticket_files f join ai_tickets t on t.id=f.ticket_id where f.public_doc and not f.internal and t.released_at is not null`);
     const items = rows.flatMap((t) => {
       const stage = stageOf(t); if (!stage) return []; const approved = t.eval_decision === 'Approved'; const released = stage === 'Released Company Solutions' || stage === 'Deprecated Solutions'; const own = t.requester_id === me.id;

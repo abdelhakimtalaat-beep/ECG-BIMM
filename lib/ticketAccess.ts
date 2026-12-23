@@ -10,3 +10,5 @@ export async function saveReviewerIds(ids: string[]) {
 }
 /** The user with the reviewer flag the permission rules need. */
 export const actorOf = async (me: { id: string; role: string }): Promise<Actor> => ({ id: me.id, role: me.role, reviewer: me.role === 'admin' ? true : (await getReviewerIds()).includes(me.id) });
+/** General-access (guest) accounts never see the demonstration (sample) tickets. */
+export const NOT_SAMPLE_FOR_GUEST = "not (t.is_sample and coalesce((select is_guest from users where id=$1), false))";
