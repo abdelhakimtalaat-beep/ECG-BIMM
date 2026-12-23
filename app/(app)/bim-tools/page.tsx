@@ -8,7 +8,7 @@ import { TOOL_FILE_EXTS, TOOL_FILE_MAX, TOOL_SOFTWARE, fileSizeText, latestOf, n
 import { videoSrc } from '@/lib/video';
 
 interface Ver { id: string; version: string; released: string | null; notes: string | null; file_id: string | null; file_name: string | null; file_size: number | null; file_url: string | null }
-interface Tool { id: string; name: string; icon_id: string | null; software: string[]; software_versions: string | null; brief: string | null; tutorial: string | null; tutorial_url: string | null; versions: Ver[] }
+interface Tool { id: string; name: string; icon_id: string | null; software: string[]; software_versions: string | null; brief: string | null; tutorial: string | null; tutorial_url: string | null; general_access?: boolean; versions: Ver[] }
 
 /** The icon is shrunk to 256 px and kept as PNG (a transparent background stays transparent). */
 async function iconBlob(file: File): Promise<Blob> {
@@ -29,6 +29,7 @@ export default function BimToolsPage() {
   const [open, setOpen] = useState<string | null>(null); const [edit, setEdit] = useState<Tool | 'new' | null>(null); const [del, setDel] = useState<Tool | null>(null);
   const load = useCallback(async () => { try { setTools((await api<{ tools: Tool[] }>('/api/bim-tools')).tools); } catch (e: any) { toast(e.message, 'err'); setTools([]); } }, [toast]);
   useEffect(() => { load(); }, [load]);
+  const toggleGeneral = async (t: Tool) => { try { await api(`/api/bim-tools/${t.id}`, { method: 'PATCH', body: { general_access: !t.general_access } }); toast(t.general_access ? `${t.name}: removed from general access` : `${t.name}: available for general access`); await load(); } catch (e: any) { toast(e.message, 'err'); } };
   const shown = useMemo(() => (tools ?? []).filter((t) => (!sw || t.software.includes(sw)) && (!term.trim() || `${t.name} ${t.brief ?? ''} ${t.software.join(' ')}`.toLowerCase().includes(term.trim().toLowerCase()))), [tools, term, sw]);
   const used = useMemo(() => TOOL_SOFTWARE.filter((s) => (tools ?? []).some((t) => t.software.includes(s))), [tools]);
   const detail = tools?.find((t) => t.id === open) ?? null;
@@ -52,6 +53,7 @@ export default function BimToolsPage() {
           </div>
           <div className="mt-2 flex flex-wrap gap-1">{t.software.map((s) => <Badge key={s} tone="blue">{s}</Badge>)}{t.software_versions && <Badge title="Supported software versions">{t.software_versions}</Badge>}</div>
           <p className="mt-2 line-clamp-3 flex-1 whitespace-pre-wrap text-sm text-slate-600">{t.brief || 'No description yet.'}</p>
+          {me.role === 'admin' && <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-slate-600" title="Tick to make this tool visible, with its files, to general access accounts"><input type="checkbox" className="h-4 w-4 accent-emerald-600" checked={!!t.general_access} onChange={() => toggleGeneral(t)} />Available for general access</label>}
           <div className="mt-3 flex flex-wrap gap-2">
             <button className="btn-primary btn-sm" onClick={() => setOpen(t.id)}>Open</button>
             {last && !noDownload && (last.file_id || last.file_url) && <DownloadLink v={last} className="btn-secondary btn-sm" label="Download" />}

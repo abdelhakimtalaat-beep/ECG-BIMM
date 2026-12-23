@@ -31,6 +31,19 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
     }));
   });
 }
+/** The Administrator ticks / unticks a tool for general access (guest) accounts. */
+export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  return handle(async () => {
+    const me = await requireUser(['admin']); const id = z.string().uuid().parse((await ctx.params).id);
+    const b = z.object({ general_access: z.boolean() }).parse(await json(req));
+    await tx(async (c) => {
+      const cur = (await c.query('select name from bim_tools where id=$1 for update', [id])).rows[0]; if (!cur) throw new ApiError(404, 'Tool not found');
+      await c.query('update bim_tools set general_access=$2 where id=$1', [id, b.general_access]);
+      await audit(c, me.email, 'update', 'bim_tool', id, `BIM tool "${cur.name}" ${b.general_access ? 'made available for general access' : 'removed from general access'}`);
+    });
+    return ok({ general_access: b.general_access });
+  });
+}
 /** Delete a tool with its versions, icon and setup files. */
 export async function DELETE(_: Request, ctx: { params: Promise<{ id: string }> }) {
   return handle(async () => {

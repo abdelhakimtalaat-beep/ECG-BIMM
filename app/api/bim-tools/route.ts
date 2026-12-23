@@ -7,9 +7,9 @@ export const dynamic = 'force-dynamic';
 /** Everyone who may see the BIM Tools tab reads the tools with their versions (the files themselves come from /api/files/<id>). */
 export async function GET() {
   return handle(async () => {
-    await requireTab('/bim-tools');
-    const tools = await q<any>('select id,name,icon_id,software,software_versions,brief,tutorial,tutorial_url,created_at,updated_at from bim_tools order by lower(name)');
-    const versions = await q<any>('select id,tool_id,version,released::text as released,notes,file_id,file_name,file_size,file_url from bim_tool_versions order by tool_id,position');
+    const me = await requireTab('/bim-tools');
+    const tools = await q<any>(`select id,name,icon_id,software,software_versions,brief,tutorial,tutorial_url,general_access,created_at,updated_at from bim_tools ${me.is_guest ? 'where general_access' : ''} order by lower(name)`);   /* general-access accounts see only the tools the Administrator ticked */
+    const versions = (await q<any>('select id,tool_id,version,released::text as released,notes,file_id,file_name,file_size,file_url from bim_tool_versions order by tool_id,position')).filter((v) => tools.some((t) => t.id === v.tool_id));
     return ok({ tools: tools.map((t) => ({ ...t, versions: versions.filter((v) => v.tool_id === t.id).map(({ tool_id, ...v }) => v) })) });
   });
 }

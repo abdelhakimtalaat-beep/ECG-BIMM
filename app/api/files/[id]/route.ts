@@ -17,6 +17,8 @@ export async function GET(_: Request, ctx: { params: Promise<{ id: string }> }) 
       const rd = me.role === 'admin' || me.role === 'rd_engineer';
       if (!f || !(rd || (!f.internal && (f.requester_id === me.id || (f.public_doc && f.released_at))))) throw new ApiError(403, 'You do not have permission to open this file');
     }
+    if (me.is_guest && a.kind === 'tool_icon' && !(await one('select 1 from bim_tools where icon_id=$1 and general_access', [id]))) throw new ApiError(403, 'This tool is not available for general access');
+    if (me.is_guest && a.kind === 'tool_file' && !(await one('select 1 from bim_tool_versions v join bim_tools t on t.id=v.tool_id where v.file_id=$1 and t.general_access', [id]))) throw new ApiError(403, 'This tool is not available for general access');
     const isImage = String(a.mime).startsWith('image/');
     if (me.is_guest && !me.guest_downloads && !isImage) throw new ApiError(403, 'Downloading files is turned off for general access');   /* pictures still show on the page; PDFs and other files are not handed out */
     const safe = String(a.filename || 'file').replace(/[^\w.\- ]+/g, '_');
