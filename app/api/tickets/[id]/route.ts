@@ -21,6 +21,7 @@ const act = z.discriminatedUnion('action', [
   z.object({ action: z.literal('return'), note: z.string().trim().min(3, 'Write what needs to change').max(2000) }),
   z.object({ action: z.literal('resolve'), text: z.string().trim().min(3, 'Write the answer').max(8000), image_id: uuid.nullish() }),
   z.object({ action: z.literal('add_response'), text: z.string().trim().min(3, 'Write the response').max(8000), by: z.string().trim().min(2, 'Write who answered').max(120), at: z.string().trim().min(8, 'Choose the date and time'), image_id: uuid.nullish() }),
+  z.object({ action: z.literal('visibility'), public: z.boolean() }),
   z.object({ action: z.literal('watchers'), watchers: z.array(z.string()).max(30) }),
   z.object({ action: z.literal('reopen'), note: z.string().trim().min(3, 'Say why you are reopening it').max(2000) }),
 ]);
@@ -51,6 +52,11 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     const ev = (c: any, action: string, note: string | null, internal: boolean, body: string | null = null, image: string | null = null) => c.query('insert into ticket_events(ticket_id,by_name,action,note,internal,body,image_id) values($1,$2,$3,$4,$5,$6,$7)', [id, who, action, note, internal, body, image]);
     let mail: string = 'skipped'; let task = '';
     const asTask = (assigneeUserId: string | null, assigneeEmp: string | null) => syncTicketTask({ ticketId: id, ticketNo: t.ticket_no, title: t.title, type: t.ticket_type, requester: t.requester_name, projectId: t.project_id, assigneeEmp, actorEmp: me0.employee_id ?? null, by: me0.email });
+    if (b.action === 'visibility') {   /* the Administrator chooses which tickets every user may read */
+      if (!isAdmin(me)) throw new ApiError(403, 'Only the Administrator chooses what is visible to all users');
+      await tx(async (c) => { await c.query('update tickets set is_public=$2 where id=$1', [id, b.public]); await audit(c, me0.email, 'update', 'ticket', id, `Query ${ticketNo(t.ticket_no, t.ticket_type)} ${b.public ? 'made visible to all users' : 'made private again'}`); });
+      return ok({ is_public: b.public });
+    }
     if (b.action === 'assign') {
       if (!canAssign(me, t)) throw new ApiError(403, 'You cannot hand over this ticket now');
       const e = await one<{ id: string; email: string; name: string }>(`select u.id,u.email,coalesce(e.name,u.full_name,u.email) as name from users u left join employees e on lower(e.email)=lower(u.email) where u.id=$1 and u.active`, [b.assignee_id]);

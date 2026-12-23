@@ -21,7 +21,7 @@ export const ticketNo = (n: number | string, type?: string | null) => `${TICKET_
 export const priorityRank = (p: string) => PRIORITIES.indexOf(p as any);
 
 /** recipient = the person was one of the engineers the ticket was routed to (while nobody has taken it, any of them may solve it). */
-export interface TicketLite { status: string; requester_id: string | null; assignee_id: string | null; recipient?: boolean }
+export interface TicketLite { status: string; requester_id: string | null; assignee_id: string | null; recipient?: boolean; is_public?: boolean }
 export const RD_LABEL = 'R&D BIM Engineer';
 /** Who a new ticket goes to: Troubleshooting -> BIM Managers/Coordinators of the project; New Tool / New Skill -> the BIM Managers only (project BIM), who solve it or forward it to an engineer. */
 export const routeLabel = (type: string) => (isBimType(type) ? 'BIM Managers' : 'BIM Managers and BIM Coordinators of the project');
@@ -31,8 +31,8 @@ export const isAdmin = (u: Actor) => u.role === 'admin';
 export const isReviewer = (u: Actor) => isAdmin(u) || u.reviewer === true;
 /** The Administrator and the reviewers see every ticket; everybody else sees the ones he sent or that were transferred to him, and EVERY resolved ticket (the solutions are shared with all users). */
 export const canView = (u: Actor, t: TicketLite) => t.status === 'Resolved' || isReviewer(u) || (!!t.requester_id && t.requester_id === u.id) || (!!t.assignee_id && t.assignee_id === u.id) || t.recipient === true;
-/** Every signed-in user may OPEN and read every ticket once it is submitted (read-only: no draft answers, no contact details, no actions; those stay with canView / isInvolved and the action rules). */
-export const canRead = (_u: Actor, _t: TicketLite) => true;
+/** Whoever canView may read it; and every user (not guests, the route checks) may read a ticket the Administrator marked public. Read-only: no draft answers, no contact details, no actions (canView / isInvolved and the action rules decide those). */
+export const canRead = (u: Actor, t: TicketLite) => canView(u, t) || t.is_public === true;
 /** Involved in the ticket (sent it, answers it, was routed it, reviews it): sees the requester's contact details. Others only read a resolved ticket. */
 export const isInvolved = (u: Actor, t: TicketLite) => isReviewer(u) || (!!t.requester_id && t.requester_id === u.id) || (!!t.assignee_id && t.assignee_id === u.id) || t.recipient === true;
 /** The engineer it was transferred to answers while it is Assigned; the Administrator may answer anything that is not resolved. */
