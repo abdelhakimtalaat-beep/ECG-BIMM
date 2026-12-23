@@ -10,6 +10,3 @@ export async function saveReviewerIds(ids: string[]) {
 }
 /** The user with the reviewer flag the permission rules need. */
 export const actorOf = async (me: { id: string; role: string }): Promise<Actor> => ({ id: me.id, role: me.role, reviewer: me.role === 'admin' ? true : (await getReviewerIds()).includes(me.id) });
-/** Guests are people outside the company: they never get the "everybody sees every ticket" visibility. */
-export const isGuestUser = async (id: string) => !!(await one<{ g: boolean }>('select coalesce(is_guest,false) as g from users where id=$1', [id]))?.g;
-export const GUEST_SQL = "coalesce((select is_guest from users where id=$1), false)";

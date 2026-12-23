@@ -6,7 +6,7 @@ import { adminsOf, mailAdmins, mailTicket } from '@/lib/ticketMail';
 import { later } from '@/lib/notify';
 import { bimProjectId } from '@/lib/ticketTasks';
 import { routeRecipients } from '@/lib/ticketRouting';
-import { GUEST_SQL, actorOf } from '@/lib/ticketAccess';
+import { actorOf } from '@/lib/ticketAccess';
 import { requireProfile } from '@/lib/profileServer';
 import { isAdmin, isBimType, isReviewer, parseWatchers, ticketNo, validateNew, validateWatchers } from '@/lib/tickets';
 
@@ -18,7 +18,7 @@ export async function GET() {
   return handle(async () => {
     const me0 = await requireTab('/troubleshooting'); const me = await actorOf(me0);
     const rows = await q(`select t.id, t.ticket_no, t.ticket_type, t.project_id, t.project_name, t.software, t.title, t.priority, t.status, t.requester_id, t.requester_name, t.assignee_id, t.assignee_name, t.is_public, t.created_at, t.updated_at, t.resolved_at, exists (select 1 from ticket_recipients r where r.ticket_id=t.id and r.user_id=$1) as recipient
-      from tickets t ${isReviewer(me) ? '' : "where t.status='Resolved' or t.requester_id=$1 or t.assignee_id=$1 or exists (select 1 from ticket_recipients r where r.ticket_id=t.id and r.user_id=$1) or (t.is_public and not "+GUEST_SQL+")"} order by (t.status='Resolved'), t.created_at desc`, [me.id]);
+      from tickets t ${isReviewer(me) ? '' : "where t.status='Resolved' or t.requester_id=$1 or t.assignee_id=$1 or exists (select 1 from ticket_recipients r where r.ticket_id=t.id and r.user_id=$1) or t.is_public"} order by (t.status='Resolved'), t.created_at desc`, [me.id]);
     return ok({ tickets: rows, reviewer: isReviewer(me), admin: isAdmin(me) });
   });
 }

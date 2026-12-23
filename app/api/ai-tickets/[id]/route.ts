@@ -3,7 +3,6 @@ import { handle, json, ok } from '@/lib/api';
 import { ApiError, requireTab } from '@/lib/auth';
 import { audit, one, q, tx } from '@/lib/db';
 import { later } from '@/lib/notify';
-import { isGuestUser } from '@/lib/ticketAccess';
 import { requireProfile } from '@/lib/profileServer';
 import { AI_FILE_KINDS, AI_PRIORITIES, aiNo, canComment, canManage, canSeeFull, checkMove, cleanEval, cleanRelease, decisionOf, isAdminA, isAssignee, isRd, movesFor, noteKind, safeUrl, stageOf, votable } from '@/lib/aiTickets';
 import { aiEvent, aiWatchersOf, loadAi, mailAi, mailAiWatchers, mailAll, team } from '@/lib/aiTicketsServer';
@@ -31,7 +30,6 @@ const userOf = (id: string | null) => (id ? one<{ id: string; email: string; nam
 export async function GET(_: Request, ctx: { params: Promise<{ id: string }> }) {
   return handle(async () => {
     const me = await requireTab('/ai-tickets'); const id = uuid.parse((await ctx.params).id); const t = await loadAi(id); if (!t) throw new ApiError(404, 'Ticket not found');
-    if (!canSeeFull(me, t) && await isGuestUser(me.id)) throw new ApiError(403, 'You can only open your own tickets');   /* guests (outside the company) keep seeing their own only */
     const rd = isRd(me) || isAssignee(me, t); const hide = rd ? '' : 'and not internal';
     const [comments, events, files, voted] = await Promise.all([
       q(`select id, author_name, author_side, kind, body, internal, created_at from ai_ticket_comments where ticket_id=$1 ${hide} order by created_at`, [id]),
