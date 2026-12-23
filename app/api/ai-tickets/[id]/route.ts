@@ -150,3 +150,14 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     }
   });
 }
+
+/** Only the Administrator deletes a New Idea request, with its comments, history, votes, watchers and files. */
+export async function DELETE(_: Request, ctx: { params: Promise<{ id: string }> }) {
+  return handle(async () => {
+    const me = await requireTab('/ai-tickets'); if (!isAdminA(me)) throw new ApiError(403, 'Only the Administrator can delete a request');
+    const id = uuid.parse((await ctx.params).id); const t = await loadAi(id); if (!t) throw new ApiError(404, 'Ticket not found');
+    const att = (await q<any>('select attachment_id from ai_ticket_files where ticket_id=$1 and attachment_id is not null', [id])).map((r) => r.attachment_id);
+    await tx(async (c) => { await c.query('delete from ai_tickets where id=$1', [id]); if (att.length) await c.query('delete from attachments where id = any($1::uuid[])', [att]); await audit(c, me.email, 'delete', 'ai_ticket', id, `New Idea ${aiNo(t.ticket_no, t.request_type)} deleted: ${t.title}`); });
+    return ok();
+  });
+}

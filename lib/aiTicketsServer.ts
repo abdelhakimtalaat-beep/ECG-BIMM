@@ -3,15 +3,19 @@ import { one, q } from './db';
 import { portalLink } from './links';
 import { sendMail } from './mailer';
 import { safe, type MailResult } from './notify';
-import { aiMessage, type AiMail } from './aiTickets';
+import { aiMessage, uniquePeople, type AiMail } from './aiTickets';
 
 export interface Person { id: string; email: string; name: string }
 /** The R&D BIM Engineers (portal role rd_engineer): they run the tickets and can be assigned. */
-export const engineers = () => q<Person>(`select u.id, u.email, coalesce(e.name, u.full_name, u.email) as name from users u left join employees e on lower(e.email)=lower(u.email) where u.role='rd_engineer' and u.active and not coalesce(u.is_guest,false) order by 3`);
+export const engineers = () => q<Person>(`select u.id, u.email, coalesce(e.name, u.full_name, u.email) as name from users u left join employees e on lower(e.email)=lower(u.email) where (u.role='rd_engineer' or coalesce(u.ai_assignable,false)) and u.active and not coalesce(u.is_guest,false) order by 3`);
 /** Administrators (BIM Management): they approve, reject, defer and release. */
 export const adminPeople = () => q<Person>(`select u.id, u.email, coalesce(u.full_name, u.email) as name from users u where u.role='admin' and u.active and not coalesce(u.is_guest,false) order by 3`);
 /** Everybody who may be assigned a ticket: the R&D engineers and the Administrators. */
-export const team = async () => { const m = new Map<string, Person>(); for (const p of [...(await engineers()), ...(await adminPeople())]) m.set(p.id, p); return [...m.values()]; };
+export const team = async () => {
+  const admins = await adminPeople(); const adminIds = new Set(admins.map((a) => a.id)); const m = new Map<string, Person>();
+  for (const p of [...(await engineers()), ...admins]) m.set(p.id, p);
+  return uniquePeople([...m.values()], (p) => adminIds.has(p.id));
+};
 export const aiLink = (id?: string) => portalLink('/ai-tickets', { t: id });
 type MailRow = { id?: string; ticket_no: number | string; title: string; category: string; software: string; priority: string; request_type?: string | null };
 /** One e-mail to one person. */

@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ExternalLink, FileUp, Link2, Lock, Paperclip, ThumbsUp, Trash2 } from 'lucide-react';
-import { Badge, Drawer, Field, Spinner, useToast } from '@/components/ui';
+import { Badge, Confirm, Drawer, Field, Spinner, useToast } from '@/components/ui';
 import { useProfile } from '@/components/profile';
 import { useApp } from '@/components/store';
 import { api, fmtDate, fmtDateTime as fmtDT, todayLocal } from '@/lib/client';
@@ -16,7 +16,7 @@ const Sec = ({ title, children, right }: { title: string; children: React.ReactN
 const Row2 = ({ k, v }: { k: string; v: React.ReactNode }) => (v === null || v === undefined || v === '' ? null : <div className="flex gap-2 py-0.5 text-sm"><dt className="w-36 shrink-0 text-slate-500">{k}</dt><dd className="min-w-0 flex-1 whitespace-pre-wrap break-words">{v}</dd></div>);
 
 export function TicketDrawer({ id, ctx, onClose }: { id: string; ctx: Ctx; onClose: () => void }) {
-  const { me } = useApp(); const toast = useToast(); const { ask } = useProfile(); const [d, setD] = useState<Detail | null>(null); const [busy, setBusy] = useState(false);
+  const { me } = useApp(); const toast = useToast(); const { ask } = useProfile(); const [d, setD] = useState<Detail | null>(null); const [busy, setBusy] = useState(false); const [del, setDel] = useState(false);
   const load = useCallback(async () => { const r = await api<Detail>(`/api/ai-tickets/${id}`); setD(r); }, [id]);
   useEffect(() => { load().catch((e) => { toast(e.message, 'err'); onClose(); }); }, [load]);   // eslint-disable-line react-hooks/exhaustive-deps
   const run = async (body: any, ok: string, then?: () => void): Promise<boolean> => { setBusy(true); try { await api(`/api/ai-tickets/${id}`, { method: 'PATCH', body }); toast(ok); await load(); await ctx.reload(); then?.(); return true; } catch (e: any) { toast(e.message, 'err'); return false; } finally { setBusy(false); } };
@@ -44,6 +44,8 @@ export function TicketDrawer({ id, ctx, onClose }: { id: string; ctx: Ctx; onClo
     <Conversation d={d} busy={busy} run={run} ask={ask} />
     <Files d={d} id={id} reload={async () => { await load(); await ctx.reload(); }} run={run} meId={me.id} />
     <Sec title="History and audit trail"><ol className="space-y-1 text-xs text-slate-600">{d.events.map((e, i) => <li key={i} className="flex flex-wrap gap-x-2"><span className="whitespace-nowrap text-slate-400">{fmtDateTime(e.at)}</span><b className="text-slate-700">{e.by_name}</b><span>{e.action}{e.from_status && e.to_status ? `: ${e.from_status} → ${e.to_status}` : ''}{e.note ? ` (${e.note})` : ''}</span>{e.internal && <span className="text-amber-600">internal</span>}</li>)}</ol></Sec>
+    {can.admin && <div className="mt-6 flex"><button className="btn-danger ml-auto" onClick={() => setDel(true)}><Trash2 size={14} />Delete request</button></div>}
+    <Confirm open={del} title="Delete request" message={`Delete ${aiNo(t.ticket_no, t.request_type)} with its comments, history, votes and files? This cannot be undone.`} confirmLabel="Delete" danger onClose={() => setDel(false)} onConfirm={async () => { setDel(false); try { await api(`/api/ai-tickets/${id}`, { method: 'DELETE' }); toast('Request deleted'); await ctx.reload(); onClose(); } catch (e: any) { toast(e.message, 'err'); } }} />
   </Drawer>);
 }
 
@@ -68,7 +70,7 @@ function Moves({ d, busy, run, ask }: { d: Detail; busy: boolean; run: (b: any, 
 function Team({ d, ctx, busy, run }: { d: Detail; ctx: Ctx; busy: boolean; run: (b: any, ok: string) => Promise<boolean> }) {
   const t = d.ticket; const [eng, setEng] = useState(t.assignee_id ?? ''); const [prog, setProg] = useState<number>(t.progress ?? 0); const [pnote, setPnote] = useState('');
   return (<Sec title="Assignment, priority and progress"><div className="grid gap-3 sm:grid-cols-2">
-    <Field label="Assigned R&D engineer"><div className="flex gap-2"><select className="input" disabled={!d.can.assign} value={eng} onChange={(e) => setEng(e.target.value)}><option value="">— nobody —</option>{ctx.engineers.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select>
+    <Field label="Assigned engineer"><div className="flex gap-2"><select className="input" disabled={!d.can.assign} value={eng} onChange={(e) => setEng(e.target.value)}><option value="">— nobody —</option>{t.assignee_id && !ctx.engineers.some((e) => e.id === t.assignee_id) && <option value={t.assignee_id}>{t.assignee_name ?? 'Current engineer'}</option>}{ctx.engineers.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select>
       <button className="btn-secondary btn-sm" disabled={busy || !d.can.assign || eng === (t.assignee_id ?? '')} onClick={() => run({ action: 'assign', assignee_id: eng || null }, 'Assignment saved')}>Assign</button></div>
       {!t.assignee_id && d.can.assign && !ctx.admin && <button className="btn-primary btn-sm mt-2" disabled={busy} onClick={() => run({ action: 'assign', assignee_id: ctx.meId }, 'The ticket is yours')}>Take this ticket</button>}
       {!d.can.assign && <p className="mt-1 text-xs text-slate-500">Assigned to a colleague. Only the Administrator can reassign it.</p>}</Field>

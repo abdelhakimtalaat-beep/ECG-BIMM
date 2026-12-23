@@ -18,6 +18,12 @@ export const AI_STATUSES: readonly string[] = [...MAIN_STATUSES, ...SPECIAL_STAT
 /** Number prefix of each New Idea type: NT-0028, AI-0029, BM-0030, GI-0031. One counter for the whole New Idea tab; unknown or old types keep AI. */
 export const AI_PREFIX: Record<string, string> = { 'New Tool': 'NT', 'AI Solution': 'AI', 'Update BIM Standard': 'BM', 'General Idea': 'GI' };
 export const aiNo = (n: number | string, type?: string | null) => `${AI_PREFIX[String(type ?? '').trim()] ?? 'AI'}-${String(n).padStart(4, '0')}`;
+/** The same person can have two portal accounts (e.g. an Administrator and an engineer account). The assignment lists show him once: by name, the Administrator account wins. */
+export function uniquePeople<T extends { id: string; name: string }>(list: T[], preferred: (p: T) => boolean = () => false): T[] {
+  const by = new Map<string, T>();
+  for (const p of list) { const k = String(p.name ?? '').trim().toLowerCase().replace(/\s+/g, ' ') || p.id; const cur = by.get(k); if (!cur || (!preferred(cur) && preferred(p))) by.set(k, p); }
+  return [...by.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
 export const priorityRank = (p: string) => (AI_PRIORITIES as readonly string[]).indexOf(p);
 
 export const AI_FILE_MAX = 4 * 1024 * 1024;   /* keeps the upload under the hosting body limit; bigger files (videos, models) are added as a link */
