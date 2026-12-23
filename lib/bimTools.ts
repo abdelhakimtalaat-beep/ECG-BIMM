@@ -10,7 +10,8 @@ export const toolFileOk = (name: string) => (TOOL_FILE_EXTS as readonly string[]
 export interface ToolVersionIn { id?: string | null; version: string; released: string | null; notes: string | null; file_url: string | null; keep_file: boolean }
 export interface ToolIn { name: string; software: string[]; software_versions: string | null; brief: string | null; tutorial: string | null; tutorial_url: string | null; versions: ToolVersionIn[] }
 const str = (v: unknown, max: number) => { const s = String(v ?? '').replace(/\r\n/g, '\n').trim(); return s.length > max ? null : s; };
-const link = (v: unknown): string | null | undefined => { const s = String(v ?? '').trim(); if (!s) return null; if (s.length > 1000 || !/^https?:\/\//i.test(s)) return undefined; try { new URL(s); return s; } catch { return undefined; } };
+import { videoLink } from './video.ts';
+const link = (v: unknown): string | null | undefined => { const s = videoLink(v); if (!s) return null; if (s.length > 1000 || !/^https?:\/\//i.test(s)) return undefined; try { new URL(s); return s; } catch { return undefined; } };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && d >= '1990-01-01';
 

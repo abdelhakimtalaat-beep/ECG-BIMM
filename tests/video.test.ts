@@ -33,3 +33,11 @@ test('SharePoint video links: every /:v:/ type is tried inline, named-people lin
   const r2 = videoSrc('https://x-my.sharepoint.com/:v:/r/personal/a_b_com/Eid?e=1')!; assert.equal(r2.kind, 'file'); assert.match(r2.note ?? '', /named people/); assert.equal(new URL(r2.src).searchParams.get('download'), '1');
   assert.equal(videoSrc('https://x-my.sharepoint.com/:w:/g/personal/a_b_com/Edoc')!.kind, 'external');
 });
+
+import { videoLink } from '../lib/video.ts';
+test('a pasted <iframe> embed code becomes its src address', () => {
+  const code = '<iframe src="https://dorschholding-my.sharepoint.com/personal/a_ecgsa_com/_layouts/15/embed.aspx?UniqueId=fbeef89c-903e&amp;embed=%7B%22ust%22%3Atrue%7D&amp;referrer=StreamWebApp" width="640" height="360" frameborder="0" scrolling="no" allowfullscreen title="Session 08 - Copy Monitor.mp4"></iframe>';
+  const u = videoLink(code); assert.equal(u, 'https://dorschholding-my.sharepoint.com/personal/a_ecgsa_com/_layouts/15/embed.aspx?UniqueId=fbeef89c-903e&embed=%7B%22ust%22%3Atrue%7D&referrer=StreamWebApp');
+  assert.equal(videoSrc(code)!.kind, 'embed'); assert.equal(videoSrc(code)!.src, u);
+  assert.equal(videoLink("  https://youtu.be/abc  "), 'https://youtu.be/abc'); assert.equal(videoLink('<iframe></iframe>'), '<iframe></iframe>'); assert.equal(videoLink(null), '');
+});

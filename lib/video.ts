@@ -3,9 +3,15 @@ export type VideoSrc = { kind: 'file' | 'embed' | 'external'; src: string; open:
 /** Sites that refuse to be shown inside another page (Autodesk Construction Cloud, Teams, Zoom): their link opens in its own tab. */
 const NO_FRAME = /(^|\.)(autodesk\.com|teams\.microsoft\.com|zoom\.us)$/;
 const FILE = /\.(mp4|webm|ogv|ogg|m4v|mov)$/i;
+/** What the person pasted as a video link, cleaned: the whole embed code `<iframe src="…">` (SharePoint / OneDrive "Copy embed code", YouTube, Vimeo) becomes the address inside src, with HTML entities decoded. Anything else is only trimmed. */
+export function videoLink(raw: unknown): string {
+  const s = String(raw ?? '').trim(); if (!/<iframe\b/i.test(s)) return s;
+  const m = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(s); if (!m) return s;
+  return (m[1] ?? m[2] ?? '').replace(/&amp;/gi, '&').replace(/&quot;/gi, '"').replace(/&#0*39;|&apos;/gi, "'").replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').trim();
+}
 /** Direct video files play in a <video>; YouTube / Vimeo / Google Drive links are turned into their embed address; any other web link is tried in a frame. */
 export function videoSrc(raw: string | null | undefined): VideoSrc | null {
-  const url = (raw ?? '').trim(); if (!/^https?:\/\//i.test(url)) return null;
+  const url = videoLink(raw); if (!/^https?:\/\//i.test(url)) return null;
   let u: URL; try { u = new URL(url); } catch { return null; }
   const host = u.hostname.replace(/^www\./, '').toLowerCase();
   if (FILE.test(u.pathname)) return { kind: 'file', src: url, open: url };
