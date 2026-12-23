@@ -10,7 +10,7 @@ import { TicketDrawer } from '@/components/ai/TicketDrawer';
 import { Admin, Dashboard, Reports } from '@/components/ai/Dashboards';
 import type { Ctx, Engineer, Row } from '@/components/ai/shared';
 
-const PAGES: [string, string, 'all' | 'rd' | 'admin' | 'assigned'][] = [['dashboard', 'Dashboard', 'all'], ['submit', 'Submit New Ticket', 'all'], ['mine', 'My Tickets', 'all'], ['assigned', 'Assigned to me', 'assigned'], ['rd', 'All Tickets', 'rd'], ['reports', 'Reports & Analytics', 'rd'], ['admin', 'Administration', 'admin']];
+const PAGES: [string, string, 'all' | 'rd' | 'admin' | 'assigned' | 'general'][] = [['dashboard', 'Dashboard', 'all'], ['submit', 'Submit New Ticket', 'all'], ['mine', 'My Tickets', 'all'], ['all', 'All Tickets', 'general'], ['assigned', 'Assigned to me', 'assigned'], ['rd', 'All Tickets', 'rd'], ['reports', 'Reports & Analytics', 'rd'], ['admin', 'Administration', 'admin']];
 
 export default function AiTicketsPage() {
   const { me } = useApp(); const toast = useToast(); const rd = isRd(me as any); const admin = me.role === 'admin';
@@ -19,7 +19,7 @@ export default function AiTicketsPage() {
   useEffect(() => { reload().catch((e) => toast(e.message, 'err')); const t = new URLSearchParams(window.location.search).get('t'); if (t) setOpenId(t); }, [reload]);   // eslint-disable-line react-hooks/exhaustive-deps
   const close = () => { setOpenId(null); try { const u = new URL(window.location.href); u.searchParams.delete('t'); window.history.replaceState(null, '', u.toString()); } catch { /* ignore */ } };
   const ctx: Ctx = useMemo(() => ({ rows: rows ?? [], rd, admin, meId: me.id, engineers, reload, open: setOpenId }), [rows, rd, admin, me.id, engineers, reload]);
-  const pages = PAGES.filter(([, , who]) => who === 'all' || (who === 'rd' && rd) || (who === 'admin' && admin) || (who === 'assigned' && !rd && (rows ?? []).some((r) => r.assignee_id === me.id)));
+  const pages = PAGES.filter(([, , who]) => who === 'all' || (who === 'rd' && rd) || (who === 'admin' && admin) || (who === 'general' && !rd) || (who === 'assigned' && !rd && (rows ?? []).some((r) => r.assignee_id === me.id)));
   const go = (p: string, b?: string) => { setPage(p); if (b) setBucket(b); };
   return (<div>
     <PageHeader title="New Idea" subtitle="Ask the BIM R&D team for AI integrations, MCP Skills, workflow automation and research. Everything is tracked here from your idea to the released solution." />
@@ -28,6 +28,7 @@ export default function AiTicketsPage() {
       {page === 'dashboard' && <Dashboard ctx={ctx} go={go} />}
       {page === 'submit' && <SubmitForm rows={ctx.rows} onCreated={async (id) => { await reload(); setPage('mine'); setOpenId(id); }} />}
       {page === 'mine' && <TicketList ctx={ctx} mode="mine" bucket="all" setBucket={setBucket} />}
+      {page === 'all' && !rd && <TicketList ctx={ctx} mode="all" bucket="all" setBucket={setBucket} />}
       {page === 'assigned' && <TicketList ctx={ctx} mode="assigned" bucket="all" setBucket={setBucket} />}
       {page === 'rd' && rd && <TicketList ctx={ctx} mode="rd" bucket={bucket} setBucket={setBucket} />}
       {page === 'reports' && rd && <Reports ctx={ctx} />}

@@ -8,7 +8,7 @@ import { AI_PROJECT, AI_REQUEST_TYPES, AI_SOFTWARE, AI_STATUSES, RD_BUCKETS, aiN
 import { PriorityPill, StatusPill, Timeline, downloadCsv, type Ctx, type Row } from './shared';
 
 /** My Tickets (everybody) and R&D Ticket Management (R&D team): the same table with the filters of the specification. */
-export function TicketList({ ctx, mode, bucket, setBucket }: { ctx: Ctx; mode: 'mine' | 'rd' | 'assigned'; bucket: string; setBucket: (b: string) => void }) {
+export function TicketList({ ctx, mode, bucket, setBucket }: { ctx: Ctx; mode: 'mine' | 'rd' | 'assigned' | 'all'; bucket: string; setBucket: (b: string) => void }) {
   const toast = useToast(); const today = todayLocal();
   const vote = async (r: Row) => { try { await api(`/api/ai-tickets/${r.id}`, { method: 'PATCH', body: { action: 'vote', on: !r.voted } }); await ctx.reload(); } catch (e: any) { toast(e.message, 'err'); } }; const me = { id: ctx.meId, role: ctx.admin ? 'admin' : 'rd_engineer' };
   const [q, setQ] = useState(''); const [f, setF] = useState({ status: '', type: '', software: '', engineer: '', project: '', from: '', to: '' }); const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
@@ -21,12 +21,12 @@ export function TicketList({ ctx, mode, bucket, setBucket }: { ctx: Ctx; mode: '
     { key: 'title', header: 'Title', sort: (r) => r.title, render: (r) => <span className="font-medium text-slate-800">{r.title}{r.is_sample && <span className="ml-1 text-[10px] font-normal text-slate-400">(sample)</span>}</span> },
     { key: 'type', header: 'Type', hideBelow: 'lg', sort: (r) => r.request_type ?? '', render: (r) => <span className="text-xs">{r.request_type}</span> },
     { key: 'software', header: 'Software', hideBelow: 'md', sort: (r) => r.software, render: (r) => <span className="text-xs">{r.software}</span> },
-    ...(mode === 'rd' ? [{ key: 'by', header: 'Requester', hideBelow: 'lg' as const, sort: (r: Row) => r.requester_name ?? '', render: (r: Row) => <span className="text-xs">{r.requester_name}<br /><span className="text-slate-400">{r.requester_department}</span></span> }] : []),
+    ...(mode === 'rd' || mode === 'all' ? [{ key: 'by', header: 'Requester', hideBelow: 'lg' as const, sort: (r: Row) => r.requester_name ?? '', render: (r: Row) => <span className="text-xs">{r.requester_name}<br /><span className="text-slate-400">{r.requester_department}</span></span> }] : []),
     { key: 'priority', header: 'Priority', sort: (r) => priorityRank(r.priority), render: (r) => <PriorityPill p={r.priority} /> },
     { key: 'status', header: 'Status', sort: (r) => r.status, render: (r) => <span className="inline-flex flex-wrap items-center gap-1"><StatusPill s={r.status} />{isOverdue(r, today) && <span className="text-[10px] font-semibold text-red-600">OVERDUE</span>}</span> },
     { key: 'eng', header: 'Engineer', hideBelow: 'md', sort: (r) => r.assignee_name ?? '', render: (r) => <span className="text-xs">{r.assignee_name ?? <span className="text-slate-400">Unassigned</span>}</span> },
     { key: 'progress', header: 'Progress', hideBelow: 'md', sort: (r) => timelineOf(r).steps.filter((x) => x.done).length, render: (r) => <Timeline t={r} /> },
-    ...(mode === 'rd' ? [{ key: 'votes', header: 'Votes', sort: (r: Row) => r.votes, render: (r: Row) => votable(r) ? <button type="button" className={`btn-sm ${r.voted ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={r.voted} aria-label={`${r.voted ? 'Remove vote from' : 'Vote for'} ${aiNo(r.ticket_no, r.request_type)}`} onClick={(e) => { e.stopPropagation(); vote(r); }}><ThumbsUp size={13} />{r.votes}</button> : <span className="text-xs text-slate-400">{r.votes || ''}</span> }] : []),
+    ...(mode === 'rd' || mode === 'all' ? [{ key: 'votes', header: 'Votes', sort: (r: Row) => r.votes, render: (r: Row) => votable(r) ? <button type="button" className={`btn-sm ${r.voted ? 'btn-primary' : 'btn-secondary'}`} aria-pressed={r.voted} aria-label={`${r.voted ? 'Remove vote from' : 'Vote for'} ${aiNo(r.ticket_no, r.request_type)}`} onClick={(e) => { e.stopPropagation(); vote(r); }}><ThumbsUp size={13} />{r.votes}</button> : <span className="text-xs text-slate-400">{r.votes || ''}</span> }] : []),
     { key: 'date', header: 'Submitted', sort: (r) => r.created_at, render: (r) => <span className="whitespace-nowrap text-xs">{fmtDate(r.created_at)}</span> },
   ];
   const exportCsv = () => downloadCsv(`ai-tickets-${today}.csv`, [['No.', 'Title', 'Software', 'Type', 'Priority', 'Status', 'Requester', 'Business Unit', 'Department', 'Engineer', 'Progress %', 'Votes', 'Delivery date', 'Submitted', 'Decided', 'Released'],

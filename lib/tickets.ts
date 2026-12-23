@@ -31,6 +31,8 @@ export const isAdmin = (u: Actor) => u.role === 'admin';
 export const isReviewer = (u: Actor) => isAdmin(u) || u.reviewer === true;
 /** The Administrator and the reviewers see every ticket; everybody else sees the ones he sent or that were transferred to him, and EVERY resolved ticket (the solutions are shared with all users). */
 export const canView = (u: Actor, t: TicketLite) => t.status === 'Resolved' || isReviewer(u) || (!!t.requester_id && t.requester_id === u.id) || (!!t.assignee_id && t.assignee_id === u.id) || t.recipient === true;
+/** Every signed-in user may OPEN and read every ticket once it is submitted (read-only: no draft answers, no contact details, no actions; those stay with canView / isInvolved and the action rules). */
+export const canRead = (_u: Actor, _t: TicketLite) => true;
 /** Involved in the ticket (sent it, answers it, was routed it, reviews it): sees the requester's contact details. Others only read a resolved ticket. */
 export const isInvolved = (u: Actor, t: TicketLite) => isReviewer(u) || (!!t.requester_id && t.requester_id === u.id) || (!!t.assignee_id && t.assignee_id === u.id) || t.recipient === true;
 /** The engineer it was transferred to answers while it is Assigned; the Administrator may answer anything that is not resolved. */

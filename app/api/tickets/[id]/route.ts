@@ -8,7 +8,8 @@ import { orgPeople, routeRecipients } from '@/lib/ticketRouting';
 import { employeeOfUser, setTicketTaskStatus, syncTicketTask, ticketTask } from '@/lib/ticketTasks';
 import { actorOf } from '@/lib/ticketAccess';
 import { requireProfile } from '@/lib/profileServer';
-import { isInvolved, canAnswer, canAssign, canReopen, canResolve, canReturn, canView, canWatch, isAdmin, isReviewer, parseWatchers, showDraft, ticketNo, validateWatchers } from '@/lib/tickets';
+import { isGuestUser } from '@/lib/ticketAccess';
+import { isInvolved, canRead, canAnswer, canAssign, canReopen, canResolve, canReturn, canView, canWatch, isAdmin, isReviewer, parseWatchers, showDraft, ticketNo, validateWatchers } from '@/lib/tickets';
 
 export const dynamic = 'force-dynamic';
 const uuid = z.string().uuid();
@@ -33,7 +34,7 @@ const mailRow = (t: any, over: any = {}) => ({ ticket_no: t.ticket_no, ticket_ty
 export async function GET(_: Request, ctx: { params: Promise<{ id: string }> }) {
   return handle(async () => {
     const me = await actorOf(await requireTab('/troubleshooting')); const id = uuid.parse((await ctx.params).id); const t = await load(id, me.id);
-    if (!canView(me, t)) throw new ApiError(403, 'You cannot open this query');
+    if (!(canRead(me, t) && (canView(me, t) || !(await isGuestUser(me.id))))) throw new ApiError(403, 'You cannot open this query');
     const task = showDraft(me, t) ? await ticketTask(id) : null; const draft = showDraft(me, t); const events = await q(`select at, by_name, action, note, body, image_id from ticket_events where ticket_id=$1 ${draft ? '' : 'and not internal'} order by at`, [id]);
     const { draft_answer, draft_image_id, draft_by, draft_at, recipient, ...pub } = t; const people = canAssign(me, t) ? await orgPeople(me.id) : [];
     const seeWatchers = isReviewer(me) || t.requester_id === me.id; const watchers = seeWatchers ? await watchersOf(id) : [];

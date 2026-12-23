@@ -3,6 +3,7 @@ import { handle, json, ok } from '@/lib/api';
 import { ApiError, requireTab } from '@/lib/auth';
 import { audit, one, q, tx } from '@/lib/db';
 import { later } from '@/lib/notify';
+import { isGuestUser } from '@/lib/ticketAccess';
 import { requireProfile } from '@/lib/profileServer';
 import { AI_FILE_KINDS, AI_PRIORITIES, aiNo, canComment, canManage, canSeeFull, checkMove, cleanEval, cleanRelease, decisionOf, isAdminA, isAssignee, isRd, movesFor, noteKind, safeUrl, stageOf, votable } from '@/lib/aiTickets';
 import { aiEvent, aiWatchersOf, loadAi, mailAi, mailAiWatchers, mailAll, team } from '@/lib/aiTicketsServer';
@@ -30,7 +31,7 @@ const userOf = (id: string | null) => (id ? one<{ id: string; email: string; nam
 export async function GET(_: Request, ctx: { params: Promise<{ id: string }> }) {
   return handle(async () => {
     const me = await requireTab('/ai-tickets'); const id = uuid.parse((await ctx.params).id); const t = await loadAi(id); if (!t) throw new ApiError(404, 'Ticket not found');
-    if (!canSeeFull(me, t)) throw new ApiError(403, 'You can only open your own tickets. Released solutions are in the repository');
+    if (!canSeeFull(me, t) && await isGuestUser(me.id)) throw new ApiError(403, 'You can only open your own tickets');   /* guests (outside the company) keep seeing their own only */
     const rd = isRd(me) || isAssignee(me, t); const hide = rd ? '' : 'and not internal';
     const [comments, events, files, voted] = await Promise.all([
       q(`select id, author_name, author_side, kind, body, internal, created_at from ai_ticket_comments where ticket_id=$1 ${hide} order by created_at`, [id]),
@@ -39,6 +40,7 @@ export async function GET(_: Request, ctx: { params: Promise<{ id: string }> }) 
       one(`select 1 x from ai_ticket_votes where ticket_id=$1 and user_id=$2`, [id, me.id]),
     ]);
     const ticket: any = { ...t }; if (!rd) for (const k of HIDDEN_FROM_REQUESTER) delete ticket[k];
+    if (!rd && t.requester_id !== me.id) delete ticket.requester_email;   /* everybody may read the ticket; only the requester and the team see the e-mail */
     ticket.watchers = rd || t.requester_id === me.id ? await aiWatchersOf(id) : [];
     const manage = canManage(me, t); const admin = isAdminA(me); const mine = t.requester_id === me.id;
     return ok({ ticket, comments, events, files, voted: !!voted, stage: stageOf(t), moves: movesFor(me, t),
@@ -55,7 +57,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       if (b.on) await q('insert into ai_ticket_votes(ticket_id,user_id) values($1,$2) on conflict do nothing', [id, me.id]); else await q('delete from ai_ticket_votes where ticket_id=$1 and user_id=$2', [id, me.id]);
       return ok({ votes: Number((await one<{ n: number }>('select count(*)::int as n from ai_ticket_votes where ticket_id=$1', [id]))?.n ?? 0), voted: b.on });
     }
-    if (!canSeeFull(me, t0)) throw new ApiError(403, 'You can only open your own tickets');
+    if (!canSeeFull(me, t0)) throw new ApiError(403, 'You can only change your own tickets');
     const rd = isRd(me) || isAssignee(me, t0); const mine = t0.requester_id === me.id; const mr = mailRow(t0);
     const guard = (cond: boolean, msg: string) => { if (!cond) throw new ApiError(403, msg); };
     switch (b.action) {
