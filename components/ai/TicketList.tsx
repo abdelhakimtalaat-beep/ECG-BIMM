@@ -8,11 +8,11 @@ import { AI_PROJECT, AI_REQUEST_TYPES, AI_SOFTWARE, AI_STATUSES, RD_BUCKETS, aiN
 import { PriorityPill, StatusPill, Timeline, downloadCsv, type Ctx, type Row } from './shared';
 
 /** My Tickets (everybody) and R&D Ticket Management (R&D team): the same table with the filters of the specification. */
-export function TicketList({ ctx, mode, bucket, setBucket }: { ctx: Ctx; mode: 'mine' | 'rd'; bucket: string; setBucket: (b: string) => void }) {
+export function TicketList({ ctx, mode, bucket, setBucket }: { ctx: Ctx; mode: 'mine' | 'rd' | 'assigned'; bucket: string; setBucket: (b: string) => void }) {
   const toast = useToast(); const today = todayLocal();
   const vote = async (r: Row) => { try { await api(`/api/ai-tickets/${r.id}`, { method: 'PATCH', body: { action: 'vote', on: !r.voted } }); await ctx.reload(); } catch (e: any) { toast(e.message, 'err'); } }; const me = { id: ctx.meId, role: ctx.admin ? 'admin' : 'rd_engineer' };
   const [q, setQ] = useState(''); const [f, setF] = useState({ status: '', type: '', software: '', engineer: '', project: '', from: '', to: '' }); const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
-  const base = useMemo(() => (mode === 'mine' ? ctx.rows.filter((r) => r.requester_id === ctx.meId) : ctx.rows), [ctx.rows, ctx.meId, mode]);
+  const base = useMemo(() => (mode === 'mine' ? ctx.rows.filter((r) => r.requester_id === ctx.meId) : mode === 'assigned' ? ctx.rows.filter((r) => r.assignee_id === ctx.meId) : ctx.rows), [ctx.rows, ctx.meId, mode]);
   const shown = useMemo(() => base.filter((r) => (mode !== 'rd' || inRdBucket(bucket, r, me, today)) && (!q.trim() || matches(r, q)) && (!f.status || r.status === f.status) && (!f.type || r.request_type === f.type) && (!f.software || r.software === f.software)
     && (!f.engineer || (f.engineer === 'none' ? !r.assignee_id : r.assignee_id === f.engineer)) && (!f.project || f.project === AI_PROJECT) && (!f.from || r.created_at.slice(0, 10) >= f.from) && (!f.to || r.created_at.slice(0, 10) <= f.to)),
     [base, mode, bucket, q, f, today]);   // eslint-disable-line react-hooks/exhaustive-deps

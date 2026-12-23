@@ -3,7 +3,7 @@ import { handle, ok } from '@/lib/api';
 import { ApiError, requireTab } from '@/lib/auth';
 import { one, tx } from '@/lib/db';
 import { sniffImage } from '@/lib/files';
-import { AI_FILE_EXTS, AI_FILE_KINDS, AI_FILE_MAX, IMAGE_EXTS, aiFileExt, aiFileOk, canComment, canSeeFull, isRd } from '@/lib/aiTickets';
+import { AI_FILE_EXTS, AI_FILE_KINDS, AI_FILE_MAX, IMAGE_EXTS, aiFileExt, aiFileOk, canComment, canSeeFull, isAssignee, isRd } from '@/lib/aiTickets';
 import { aiEvent, loadAi } from '@/lib/aiTicketsServer';
 
 export const dynamic = 'force-dynamic';
@@ -12,7 +12,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   return handle(async () => {
     const me = await requireTab('/ai-tickets'); const id = z.string().uuid().parse((await ctx.params).id); const t = await loadAi(id); if (!t) throw new ApiError(404, 'Ticket not found');
     if (!canSeeFull(me, t) || !canComment(me, t)) throw new ApiError(403, 'You cannot add files to this ticket');
-    const rd = isRd(me); const name = decodeURIComponent(req.headers.get('x-filename') || 'file').replace(/[\\/]+/g, '_').slice(0, 160);
+    const rd = isRd(me) || isAssignee(me, t); const name = decodeURIComponent(req.headers.get('x-filename') || 'file').replace(/[\\/]+/g, '_').slice(0, 160);
     const kind = String(req.headers.get('x-kind') || 'attachment'); if (!(AI_FILE_KINDS as readonly string[]).includes(kind)) throw new ApiError(400, 'Unknown file kind');
     const internal = rd && req.headers.get('x-internal') === '1'; const publicDoc = rd && !internal && req.headers.get('x-public') === '1';
     if (!aiFileOk(name)) throw new ApiError(400, `This file type is not accepted (${aiFileExt(name) || 'no extension'}). Accepted: ${AI_FILE_EXTS.join(', ')}. Zip it, or add a link instead.`);

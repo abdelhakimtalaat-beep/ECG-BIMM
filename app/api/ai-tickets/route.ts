@@ -13,11 +13,11 @@ const opt = z.string().nullish();
 const body = z.object({ title: z.string(), category: z.string().nullish(), software: z.string(), software_other: opt, request_type: z.string(), skill_kind: opt, description: z.string(), current_workflow: z.string(), proposed_workflow: z.string(), expected_outcome: z.string(), expected_value: z.string(), priority: z.string(),
   watchers: z.array(z.string()).max(30).nullish(), software_version: opt, existing_tools: opt, reference_standards: opt, api_requirements: opt, constraints_text: opt });
 
-/** The R&D engineers and the Administrator get every ticket (with the engineers they can assign); everybody else gets the tickets he sent. */
+/** The R&D engineers and the Administrator get every ticket (with the engineers they can assign); everybody else gets the tickets he sent and the ones assigned to him. */
 export async function GET() {
   return handle(async () => {
     const me = await requireTab('/ai-tickets'); const rd = isRd(me);
-    const rows = await q(`select ${LIST_COLS}, ${VOTES_COL}, exists (select 1 from ai_ticket_votes v where v.ticket_id=t.id and v.user_id=$1) as voted from ai_tickets t ${rd ? '' : 'where t.requester_id=$1'} order by t.created_at desc limit 2000`, [me.id]);
+    const rows = await q(`select ${LIST_COLS}, ${VOTES_COL}, exists (select 1 from ai_ticket_votes v where v.ticket_id=t.id and v.user_id=$1) as voted from ai_tickets t ${rd ? '' : 'where t.requester_id=$1 or t.assignee_id=$1'} order by t.created_at desc limit 2000`, [me.id]);
     return ok({ tickets: rows, rd, admin: me.role === 'admin', me: { id: me.id }, engineers: rd ? (await team()).map((p) => ({ id: p.id, name: p.name })) : [] });
   });
 }

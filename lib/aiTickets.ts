@@ -63,7 +63,7 @@ export const ACTION_NEEDED: Record<string, string> = {
 export interface Move { to: string; label: string; note: 'required' | 'optional' | 'none'; by: 'requester' | 'rd' | 'admin'; hint?: string }
 /** Everything the person may do with the ticket's status now. The server uses the same list, so a button that is not here can never work. */
 export function movesFor(u: Actor, t: AiLite): Move[] {
-  const out: Move[] = []; const s = t.status; const admin = isAdminA(u); const manage = admin || (u.role === 'rd_engineer' && (!t.assignee_id || t.assignee_id === u.id));
+  const out: Move[] = []; const s = t.status; const admin = isAdminA(u); const manage = canManage(u, t);
   const mine = !!t.requester_id && t.requester_id === u.id; const add = (m: Move) => { if (!out.some((x) => x.to === m.to)) out.push(m); };
   const back = t.resume_status && t.resume_status !== s ? t.resume_status : 'Initial Review';
   if (manage) {
@@ -116,8 +116,10 @@ export const decisionOf = (to: string): 'Approved' | 'Rejected' | 'Deferred' | n
 
 /* ------------------------------------------------------------ permissions */
 /** Everything about a ticket: the requester and the R&D team. Other people only see the repository card. */
-export const canSeeFull = (u: Actor, t: Pick<AiLite, 'requester_id'>) => isRd(u) || (!!t.requester_id && t.requester_id === u.id);
-export const canManage = (u: Actor, t: Pick<AiLite, 'assignee_id'>) => isAdminA(u) || (u.role === 'rd_engineer' && (!t.assignee_id || t.assignee_id === u.id));
+/** The engineer a ticket is assigned to (whatever his portal role) works that ticket like the R&D team: sees it in full, writes internal notes, moves its status. */
+export const isAssignee = (u: Actor, t: { assignee_id?: string | null }) => !!t.assignee_id && t.assignee_id === u.id;
+export const canSeeFull = (u: Actor, t: Pick<AiLite, 'requester_id'> & { assignee_id?: string | null }) => isRd(u) || isAssignee(u, t) || (!!t.requester_id && t.requester_id === u.id);
+export const canManage = (u: Actor, t: Pick<AiLite, 'assignee_id'>) => isAdminA(u) || isAssignee(u, t) || (u.role === 'rd_engineer' && !t.assignee_id);
 export const canComment = (u: Actor, t: AiLite) => canSeeFull(u, t) && t.status !== 'Closed' || isAdminA(u);
 export const canUpload = canComment;
 
