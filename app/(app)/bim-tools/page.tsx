@@ -24,7 +24,7 @@ function Icon({ t, size = 'h-14 w-14' }: { t: { name: string; icon_id: string | 
 
 export default function BimToolsPage() {
   const { me } = useApp(); const toast = useToast(); const canEdit = me.role === 'admin' || me.role === 'bim_manager';
-  const noDownload = !!me.is_guest && !me.guest_downloads;   /* general access with downloads switched off */
+  const noDownload = false;   /* general access only sees the tools the Administrator ticked, and may download those (the server enforces it) */
   const [tools, setTools] = useState<Tool[] | null>(null); const [term, setTerm] = useState(''); const [sw, setSw] = useState('');
   const [open, setOpen] = useState<string | null>(null); const [edit, setEdit] = useState<Tool | 'new' | null>(null); const [del, setDel] = useState<Tool | null>(null);
   const load = useCallback(async () => { try { setTools((await api<{ tools: Tool[] }>('/api/bim-tools')).tools); } catch (e: any) { toast(e.message, 'err'); setTools([]); } }, [toast]);
