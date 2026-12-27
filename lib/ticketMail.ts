@@ -7,7 +7,7 @@ import { getReviewerIds } from './ticketAccess';
 import { ticketMessage, type TicketMail } from './tickets';
 
 const link = () => portalLink('/troubleshooting');
-type Row = { ticket_no: number; title: string; project_name: string; software: string; priority: string; problem?: string; ticket_type?: string };
+type Row = { ticket_no: number; title: string; project_name: string; software: string; priority: string; problem?: string; ticket_type?: string; requester?: string[] };
 export const adminsOf = () => q<{ id: string; email: string; full_name: string | null }>(`select id,email,full_name from users where role='admin' and active and not coalesce(is_guest,false)`).catch(() => q<{ id: string; email: string; full_name: string | null }>(`select id,email,full_name from users where role='admin' and active`));
 /** One e-mail to one person (optionally with the answer image attached). */
 export const mailTicket = (to: { email: string; name: string } | null, t: Row, m: TicketMail, image?: { filename: string; mime: string; data: Buffer } | null): Promise<MailResult> => safe(async () => {
@@ -15,8 +15,8 @@ export const mailTicket = (to: { email: string; name: string } | null, t: Row, m
   await sendMail({ to: to.email, subject: x.subject, text: x.text, attachments: image ? [image] : undefined }); return true;
 });
 /** The same e-mail to every Administrator except the person who did the action. */
-export const mailAdmins = async (t: Row, m: TicketMail, exceptId?: string): Promise<MailResult> => {
-  const res = await Promise.all((await adminsOf()).filter((a) => a.id !== exceptId).map((a) => mailTicket({ email: a.email, name: a.full_name || a.email.split('@')[0] }, t, m)));
+export const mailAdmins = async (t: Row, m: TicketMail, exceptId?: string, image?: { filename: string; mime: string; data: Buffer } | null): Promise<MailResult> => {
+  const res = await Promise.all((await adminsOf()).filter((a) => a.id !== exceptId).map((a) => mailTicket({ email: a.email, name: a.full_name || a.email.split('@')[0] }, t, m, image)));
   return res.includes('sent') ? 'sent' : res.includes('failed') ? 'failed' : res.includes('off') ? 'off' : 'skipped';
 };
 /** An answer waiting for review goes to the Administrators and to the reviewers the Administrator added. */

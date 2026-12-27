@@ -2,13 +2,13 @@ import { z } from 'zod';
 import { handle, json, ok } from '@/lib/api';
 import { ApiError, requireTab } from '@/lib/auth';
 import { audit, one, q, tx } from '@/lib/db';
-import { adminsOf, mailAdmins, mailTicket } from '@/lib/ticketMail';
+import { adminsOf, loadImage, mailAdmins, mailTicket } from '@/lib/ticketMail';
 import { later } from '@/lib/notify';
 import { bimProjectId } from '@/lib/ticketTasks';
 import { routeRecipients } from '@/lib/ticketRouting';
 import { actorOf } from '@/lib/ticketAccess';
 import { requireProfile } from '@/lib/profileServer';
-import { isAdmin, isBimType, isReviewer, parseWatchers, ticketNo, validateNew, validateWatchers } from '@/lib/tickets';
+import { isAdmin, isBimType, isReviewer, parseWatchers, requesterLines, ticketNo, validateNew, validateWatchers } from '@/lib/tickets';
 
 export const dynamic = 'force-dynamic';
 const body = z.object({ project_id: z.string().uuid(), ticket_type: z.string(), software: z.string(), title: z.string(), problem: z.string(), priority: z.string(), extension: z.string(), mobile: z.string().nullish(), image_id: z.string().uuid().nullish(), watchers: z.array(z.string()).max(30).nullish() });
@@ -47,10 +47,11 @@ export async function POST(req: Request) {
       await audit(c, me.email, 'create', 'ticket', r.id, `BIM Support ${ticketNo(r.ticket_no, b.ticket_type)}: ${b.title.trim()}`);
       return r as { id: string; ticket_no: number };
     });
-    const row = { ticket_no: t.ticket_no, ticket_type: b.ticket_type.trim(), title: b.title.trim(), project_name: projectName, software: b.software.trim(), priority: b.priority.trim(), problem: b.problem.trim() };
+    const row = { ticket_no: t.ticket_no, ticket_type: b.ticket_type.trim(), title: b.title.trim(), project_name: projectName, software: b.software.trim(), priority: b.priority.trim(), problem: b.problem.trim(), requester: requesterLines({ name: who, email: me.email, branch: prof.branch, department: prof.department, position: prof.position, graduation_year: prof.graduation_year, extension: b.extension.trim(), mobile: b.mobile?.trim() }) };
+    const image = b.image_id ? await loadImage(b.image_id).catch(() => null) : null;   /* the requester's screenshot travels with the e-mail to the engineers and the Administrators */
     const adminIds = new Set((await adminsOf()).map((a) => a.id));
-    later(() => Promise.all(to.filter((x) => !adminIds.has(x.id)).map((x) => mailTicket(x, row, { kind: 'incoming', by: who, others: to.filter((y) => y.id !== x.id).map((y) => y.name) }))));
-    const admins = later(() => mailAdmins(row, { kind: 'new', by: who, routedTo: to.map((x) => x.name), type: b.ticket_type.trim() }, me.id));   /* the engineers and the Administrators are told; the sender gets a receipt */
+    later(() => Promise.all(to.filter((x) => !adminIds.has(x.id)).map((x) => mailTicket(x, row, { kind: 'incoming', by: who, others: to.filter((y) => y.id !== x.id).map((y) => y.name) }, image))));
+    const admins = later(() => mailAdmins(row, { kind: 'new', by: who, routedTo: to.map((x) => x.name), type: b.ticket_type.trim() }, me.id, image));   /* the engineers and the Administrators are told; the sender gets a receipt */
     const receipt = later(() => mailTicket({ email: me.email, name: who }, row, { kind: 'received' }));
     later(() => Promise.all(watchers.map((e) => mailTicket({ email: e, name: e.split('@')[0] }, row, { kind: 'watching', by: who }))));
     return ok({ id: t.id, ticket_no: t.ticket_no, watchers: watchers.length, routed: to.map((x) => x.name), mail: { admins, receipt } }, 201);

@@ -8,7 +8,7 @@ import { orgPeople, routeRecipients } from '@/lib/ticketRouting';
 import { employeeOfUser, setTicketTaskStatus, syncTicketTask, ticketTask } from '@/lib/ticketTasks';
 import { actorOf } from '@/lib/ticketAccess';
 import { requireProfile } from '@/lib/profileServer';
-import { isInvolved, canRead, canAnswer, canAssign, canReopen, canResolve, canReturn, canView, canWatch, isAdmin, isReviewer, parseWatchers, showDraft, ticketNo, validateWatchers } from '@/lib/tickets';
+import { isInvolved, canRead, canAnswer, canAssign, canReopen, canResolve, canReturn, canView, canWatch, isAdmin, isReviewer, parseWatchers, requesterLines, showDraft, ticketNo, validateWatchers } from '@/lib/tickets';
 
 export const dynamic = 'force-dynamic';
 const uuid = z.string().uuid();
@@ -29,7 +29,7 @@ async function okImage(imageId: string | null | undefined, t: any, email: string
   if (!imageId) return null; if ([t.image_id, t.draft_image_id, t.final_image_id].includes(imageId)) return imageId;
   if (!(await one(`select 1 x from attachments where id=$1 and kind='ticket_image' and created_by=$2`, [imageId, email]))) throw new ApiError(400, 'The image was not found. Attach it again'); return imageId;
 }
-const mailRow = (t: any, over: any = {}) => ({ ticket_no: t.ticket_no, ticket_type: t.ticket_type, title: t.title, project_name: t.project_name, software: t.software, priority: t.priority, problem: t.problem, ...over });
+const mailRow = (t: any, over: any = {}) => ({ ticket_no: t.ticket_no, ticket_type: t.ticket_type, title: t.title, project_name: t.project_name, software: t.software, priority: t.priority, problem: t.problem, requester: requesterLines({ name: t.requester_name, email: t.requester_email, branch: t.requester_branch, department: t.requester_department, position: t.requester_position, graduation_year: t.requester_graduation_year, extension: t.extension, mobile: t.mobile }), ...over });
 
 export async function GET(_: Request, ctx: { params: Promise<{ id: string }> }) {
   return handle(async () => {
@@ -62,7 +62,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       if (!e) throw new ApiError(400, 'Choose a person from the org chart who has a portal account');
       if (e.id === t.requester_id) throw new ApiError(400, 'You cannot hand the ticket to the person who sent it');
       await tx(async (c) => { await c.query(`update tickets set assignee_id=$2, assignee_name=$3, assigned_at=now(), status='Assigned', draft_answer=null, draft_image_id=null, draft_by=null, draft_at=null, updated_at=now() where id=$1`, [id, e.id, e.name]); await c.query(`insert into ticket_recipients(ticket_id,user_id) values($1,$2) on conflict do nothing`, [id, e.id]); await ev(c, `Handed over to ${e.name}`, b.note || null, false); await audit(c, me0.email, 'update', 'ticket', id, `Query ${ticketNo(t.ticket_no, t.ticket_type)} handed over to ${e.name}`); });
-      mail = later(() => mailTicket({ email: e.email, name: e.name }, mailRow(t), { kind: 'assigned', by: who }));
+      mail = later(async () => mailTicket({ email: e.email, name: e.name }, mailRow(t), { kind: 'assigned', by: who }, t.image_id ? await loadImage(t.image_id).catch(() => null) : null));
       task = await asTask(e.id, await employeeOfUser(e.id));   /* it appears in his tasks (In Progress) under the project */
     } else if (b.action === 'take') {
       if (!canAnswer(me, t)) throw new ApiError(403, 'You cannot take this ticket now');
