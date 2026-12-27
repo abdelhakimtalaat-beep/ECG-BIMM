@@ -4,7 +4,7 @@ import net from 'node:net';
 import tls from 'node:tls';
 import type { Duplex } from 'node:stream';
 
-export interface Mail { to: string; subject: string; text: string; ics?: { method: 'REQUEST' | 'CANCEL'; content: string }; attachments?: { filename: string; mime: string; data: Buffer }[] }
+export interface Mail { to: string | string[]; cc?: string[]; subject: string; text: string; html?: string; inline?: { cid: string; filename: string; mime: string; data: Buffer }[]; ics?: { method: 'REQUEST' | 'CANCEL'; content: string }; attachments?: { filename: string; mime: string; data: Buffer }[] }
 export interface MailOpts { connect?: () => Duplex; user?: string; pass?: string; fromName?: string; timeoutMs?: number }
 export const mailEnabled = () => !!(process.env.SMTP_USER && process.env.SMTP_PASS);
 
@@ -12,11 +12,21 @@ const b64 = (s: string | Buffer) => Buffer.from(s).toString('base64');
 const wrap = (s: string) => s.replace(/(.{76})/g, '$1\r\n');
 const hdr = (s: string) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${b64(s)}?=`);
 const clean = (s: string) => s.replace(/[\r\n]+/g, ' ');
+/** "Name <a@b.com>" or "a@b.com" -> the bare address the server needs for RCPT TO. */
+export const addrOf = (s: string) => { const m = /<([^<>\s]+)>/.exec(s); return clean(m ? m[1] : s).trim(); };
+const list = (v: string | string[] | undefined) => (Array.isArray(v) ? v : v ? [v] : []);
+export const recipientsOf = (m: Pick<Mail, 'to' | 'cc'>) => [...new Set([...list(m.to), ...list(m.cc)].map(addrOf).filter(Boolean))];
 
 export function buildMessage(from: { email: string; name: string }, m: Mail): string {
   const bd = 'ecg-' + Math.random().toString(36).slice(2);
-  const head = [`From: ${hdr(clean(from.name))} <${from.email}>`, `To: ${m.to}`, `Subject: ${hdr(clean(m.subject))}`, `Date: ${new Date().toUTCString()}`, 'MIME-Version: 1.0'];
+  const head = [`From: ${hdr(clean(from.name))} <${from.email}>`, `To: ${list(m.to).map(clean).join(', ')}`, ...(m.cc?.length ? [`Cc: ${m.cc.map(clean).join(', ')}`] : []), `Subject: ${hdr(clean(m.subject))}`, `Date: ${new Date().toUTCString()}`, 'MIME-Version: 1.0'];
   const text = `Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrap(b64(m.text))}`;
+  if (m.html) {   /* readable text + a styled HTML version with the pictures shown inside it (cid) */
+    const rb = 'ecgr-' + Math.random().toString(36).slice(2);
+    const htmlPart = `Content-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrap(b64(m.html))}`;
+    const pics = (m.inline ?? []).map((a) => `--${rb}\r\nContent-Type: ${a.mime.replace(/[\r\n;]/g, '')}; name="${hdr(clean(a.filename))}"\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <${a.cid.replace(/[^\w.@-]/g, '')}>\r\nContent-Disposition: inline; filename="${hdr(clean(a.filename))}"\r\n\r\n${wrap(b64(a.data))}`);
+    return [...head, `Content-Type: multipart/alternative; boundary="${bd}"`, '', `--${bd}`, text, `--${bd}`, `Content-Type: multipart/related; boundary="${rb}"`, '', `--${rb}`, htmlPart, ...pics, `--${rb}--`, `--${bd}--`, ''].join('\r\n');
+  }
   if (m.attachments?.length) {   /* text + files (e.g. a screenshot with an answer) */
     const parts = m.attachments.map((a) => `--${bd}\r\nContent-Type: ${a.mime.replace(/[\r\n;]/g, '')}; name="${hdr(clean(a.filename))}"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename="${hdr(clean(a.filename))}"\r\n\r\n${wrap(b64(a.data))}`);
     return [...head, `Content-Type: multipart/mixed; boundary="${bd}"`, '', `--${bd}`, text, ...parts, `--${bd}--`, ''].join('\r\n');
@@ -50,7 +60,7 @@ export async function sendMail(m: Mail, o: MailOpts = {}): Promise<void> {
         else throw new Error(`The server offers no supported sign-in method (${methods.join(' ')})`);
       } else if (implicit) steps.push([`AUTH PLAIN ${b64(`\0${user}\0${pass}`)}`, 235]);   /* nothing advertised: the usual Gmail-style sign-in */
       /* else: a relay that takes mail without sign-in (allowed by address) */
-      steps.push([`MAIL FROM:<${from.email}>`, 250], [`RCPT TO:<${m.to}>`, 250], ['DATA', 354], [`${raw}\r\n.`, 250], ['QUIT', 221]);
+      steps.push([`MAIL FROM:<${from.email}>`, 250], ...recipientsOf(m).map((a): [string, number] => [`RCPT TO:<${a}>`, 250]), ['DATA', 354], [`${raw}\r\n.`, 250], ['QUIT', 221]);
     };
     const plan = () => {
       if (stage === 0 && !implicit && /(?:^|\n)STARTTLS/i.test(caps)) { steps.push(['STARTTLS', 220], ['EHLO ecg-bim-portal', 250]); stage = 1; caps = ''; }

@@ -3,10 +3,11 @@ import { compareByManagerThenStatus, compareByStatusThenManager } from '@/lib/pr
 import { Suspense, useMemo, useState, useEffect } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { ModelButton } from '@/components/ModelButton';
-import { Download, ExternalLink, FileSpreadsheet, FileText, LayoutGrid, Plus, Table2, Upload } from 'lucide-react';
+import { Download, ExternalLink, FileSpreadsheet, FileText, LayoutGrid, Mail, Plus, Table2, Upload } from 'lucide-react';
 import { useApp } from '@/components/store';
 import { FilterBar, filtersToText } from '@/components/FilterBar';
 import { Badge, Col, DataTable, Empty, Field, Modal, PageHeader, StatusBadge, useToast } from '@/components/ui';
+import { ProjectMailModal } from '@/components/ProjectMailModal';
 import { ProjectDetail, ProjectPhoto } from '@/components/ProjectDetail';
 import { ImportWizard } from '@/components/ImportWizard';
 import { api, download, fmtDate, fmtNum, guardDownload } from '@/lib/client';
@@ -16,7 +17,7 @@ import { hasArea, totalArea } from '@/lib/metrics';
 import { STATUSES, type Project, type Status } from '@/lib/types';
 
 function Inner() {
-  const { me, data, projects, filters, emp, refresh } = useApp(); const toast = useToast();
+  const { me, data, projects, filters, emp, refresh } = useApp(); const toast = useToast(); const [mailing, setMailing] = useState<Project | null>(null);
   const sp = useSearchParams(); const router = useRouter();
   const [view, setView] = useState<'cards' | 'table'>('table');
   const [sort, setSort] = useState<'name' | 'area' | 'status' | 'manager'>('status');
@@ -58,6 +59,7 @@ function Inner() {
     { key: 'type', header: 'Type', render: (p) => p.type ?? '—', sort: (p) => p.type, hideBelow: 'lg' },
     { key: 'area', header: 'Built-up area', render: (p) => (hasArea(p) ? fmtNum(p.built_up_area) : <span title={p.area_note ?? 'Missing'} className="text-slate-400">{p.area_raw ? `“${p.area_raw}”` : '—'}</span>), sort: (p) => p.built_up_area, className: 'text-right', hideBelow: 'md' },
     { key: 'src', header: 'Workbook status', render: (p) => <span className="text-xs text-slate-500">{p.status_raw ?? '—'}{p.activity_raw ? ` / ${p.activity_raw}` : ''}</span>, hideBelow: 'lg' },
+    ...(me.role === 'admin' ? [{ key: 'mail', header: 'E-mail', render: (p: Project) => <button type="button" className="btn-ghost btn-sm" title="E-mail the project information and photo to the BIM lists" aria-label={`E-mail ${p.name}`} onClick={(e) => { e.stopPropagation(); setMailing(p); }}><Mail size={15} /></button> } as Col<Project>] : []),
     { key: 'upd', header: 'Updated', render: (p) => fmtDate(p.updated_at), sort: (p) => p.updated_at, hideBelow: 'lg' },
   ];
   const [pdfBusy, setPdfBusy] = useState<string | null>(null);
@@ -102,6 +104,7 @@ function Inner() {
       <Modal open={confirmBulk} onClose={() => setConfirmBulk(false)} title="Confirm bulk status update" footer={<><button className="btn-secondary" onClick={() => setConfirmBulk(false)}>Cancel</button><button className="btn-primary" onClick={runBulk}>Change {sel.size} project(s) to {bulk}</button></>}>
         <p className="mb-3 text-sm">You are about to set <b>{sel.size}</b> project(s) to <b>{bulk}</b>. Each change is written to the status history and the audit log.</p><Field label="Reason (optional)"><input className="input" value={bulkReason} onChange={(e) => setBulkReason(e.target.value)} /></Field></Modal>
       {adding && <NewProject onClose={() => setAdding(false)} />}
+      <ProjectMailModal project={mailing} onClose={() => setMailing(null)} />
       <ImportWizard open={importing} onClose={() => setImporting(false)} />
     </>
   );
