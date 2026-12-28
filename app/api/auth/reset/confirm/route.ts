@@ -19,7 +19,7 @@ export async function POST(req: Request) {
     if (!sameHash(row.code_hash, hashCode(process.env.SESSION_SECRET ?? '', tag, code))) {
       await q(`update otp_codes set attempts=attempts+1, used=(attempts+1 >= $2) where id=$1`, [row.id, OTP_MAX_ATTEMPTS]); throw await bad();
     }
-    checkPassword(b.password, email);   /* a weak password is refused and the code stays valid */
+    checkPassword(b.password);   /* a weak password is refused and the code stays valid */
     await q(`update otp_codes set used=true where id=$1`, [row.id]);
     await q(`update users set password_hash=$1, must_change_password=false, sessions_valid_after=date_trunc('second', now()) where id=$2`, [await hash(b.password), u.id]);
     await clearFails('login-email:' + email); await clearFails(email + '|' + (req.headers.get('x-forwarded-for') || 'local'));   /* a locked sign-in (too many wrong passwords) is released */
