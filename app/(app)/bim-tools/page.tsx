@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ToolFeedback, Stars } from '@/components/ToolFeedback';
 import { Copy, Download, ExternalLink, FileUp, ImagePlus, Pencil, Play, Plus, Puzzle, Trash2, X } from 'lucide-react';
 import { useApp } from '@/components/store';
 import { Badge, Confirm, Empty, Field, Modal, PageHeader, SearchBox, Spinner, useToast } from '@/components/ui';
@@ -8,7 +9,7 @@ import { TOOL_DISCIPLINES, TOOL_FILE_EXTS, TOOL_FILE_MAX, TOOL_SOFTWARE, fileSiz
 import { videoSrc } from '@/lib/video';
 
 interface Ver { id: string; version: string; released: string | null; notes: string | null; file_id: string | null; file_name: string | null; file_size: number | null; file_url: string | null }
-interface Tool { id: string; name: string; icon_id: string | null; discipline?: string; server_path?: string | null; guide_id?: string | null; guide_url?: string | null; guide_name?: string | null; guide_size?: number | null; software: string[]; software_versions: string | null; brief: string | null; tutorial: string | null; tutorial_url: string | null; general_access?: boolean; versions: Ver[] }
+interface Tool { id: string; name: string; icon_id: string | null; discipline?: string; server_path?: string | null; guide_id?: string | null; guide_url?: string | null; rating_avg?: number | null; rating_n?: number; guide_name?: string | null; guide_size?: number | null; software: string[]; software_versions: string | null; brief: string | null; tutorial: string | null; tutorial_url: string | null; general_access?: boolean; versions: Ver[] }
 
 /** The icon is shrunk to 256 px and kept as PNG (a transparent background stays transparent). */
 async function iconBlob(file: File): Promise<Blob> {
@@ -52,7 +53,7 @@ export default function BimToolsPage() {
             <div className="min-w-0 flex-1"><h2 className="truncate text-base font-semibold text-brand-900" title={t.name}>{t.name}</h2>
               <p className="mt-0.5 text-xs text-slate-500">{last ? <>Version <b className="text-slate-700">{last.version}</b>{last.released ? ` · ${fmtDate(last.released)}` : ''}</> : 'No version yet'}</p></div>
           </div>
-          <div className="mt-2 flex flex-wrap gap-1">{t.software.map((s) => <Badge key={s} tone="blue">{s}</Badge>)}<Badge tone="green" title="Discipline">{t.discipline ?? 'General'}</Badge>{t.software_versions && <Badge title="Supported software versions">{t.software_versions}</Badge>}</div>
+          <div className="mt-2 flex flex-wrap gap-1">{t.software.map((s) => <Badge key={s} tone="blue">{s}</Badge>)}<Badge tone="green" title="Discipline">{t.discipline ?? 'General'}</Badge>{!!t.rating_n && <span className="inline-flex items-center gap-1 text-xs text-slate-600" title={`${t.rating_n} review(s)`}><Stars value={t.rating_avg ?? 0} size={12} />{(t.rating_avg ?? 0).toFixed(1)} ({t.rating_n})</span>}{t.software_versions && <Badge title="Supported software versions">{t.software_versions}</Badge>}</div>
           <p className="mt-2 line-clamp-3 flex-1 whitespace-pre-wrap text-sm text-slate-600">{t.brief || 'No description yet.'}</p>
           {me.role === 'admin' && <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-slate-600" title="Tick to make this tool visible, with its files, to general access accounts"><input type="checkbox" className="h-4 w-4 accent-emerald-600" checked={!!t.general_access} onChange={() => toggleGeneral(t)} />Available for general access</label>}
           <div className="mt-3 flex flex-wrap gap-2">
@@ -78,8 +79,8 @@ function DownloadLink({ v, className, label }: { v: Ver; className: string; labe
 
 /** One tool in its own window: overview, versions with setup files, and the tutorial. */
 function ToolWindow({ t, canEdit, noDownload, onClose, onEdit, onDelete }: { t: Tool; canEdit: boolean; noDownload: boolean; onClose: () => void; onEdit: () => void; onDelete: () => void }) {
-  const toast = useToast(); const [tab, setTab] = useState<'overview' | 'versions' | 'tutorial'>('overview'); const vs = useMemo<Ver[]>(() => newestFirst<Ver>(t.versions), [t.versions]); const last = vs[0] ?? null; const src = videoSrc(t.tutorial_url);
-  const tabs: [typeof tab, string][] = [['overview', 'Overview'], ['versions', `Versions (${vs.length})`], ['tutorial', 'Help']];
+  const toast = useToast(); const [tab, setTab] = useState<'overview' | 'versions' | 'tutorial' | 'feedback'>('overview'); const vs = useMemo<Ver[]>(() => newestFirst<Ver>(t.versions), [t.versions]); const last = vs[0] ?? null; const src = videoSrc(t.tutorial_url);
+  const tabs: [typeof tab, string][] = [['overview', 'Overview'], ['versions', `Versions (${vs.length})`], ['tutorial', 'Help'], ['feedback', 'Feedback']];
   return <Modal open wide onClose={onClose} title={t.name} footer={<>{canEdit && <><button className="btn-ghost btn-sm mr-auto text-red-600" onClick={onDelete}><Trash2 size={14} />Delete</button><button className="btn-secondary" onClick={onEdit}><Pencil size={14} />Edit</button></>}<button className="btn-primary" onClick={onClose}>Close</button></>}>
     <div className="space-y-4">
       <div className="flex items-center gap-4"><Icon t={t} size="h-20 w-20" />
@@ -87,6 +88,7 @@ function ToolWindow({ t, canEdit, noDownload, onClose, onEdit, onDelete }: { t: 
           <p className="mt-1 text-sm text-slate-600">{t.software_versions ? <>Works with: <b>{t.software_versions}</b></> : null}{t.software_versions && last ? ' · ' : ''}{last ? <>Latest version: <b>{last.version}</b>{last.released ? ` (${fmtDate(last.released)})` : ''}</> : 'No version yet'}</p>
           {last && !noDownload && (last.file_id || last.file_url) && <div className="mt-2"><DownloadLink v={last} className="btn-primary btn-sm" /></div>}</div></div>
       <div className="flex gap-1 border-b border-slate-200" role="tablist">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`-mb-px border-b-2 px-4 py-2 text-sm font-semibold ${tab === k ? 'border-brand-600 text-brand-800' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>{l}</button>)}</div>
+      {tab === 'feedback' && <ToolFeedback toolId={t.id} />}
       {tab === 'overview' && <div className="space-y-3">
         <p className="whitespace-pre-wrap text-sm text-slate-700">{t.brief || 'No description has been added yet.'}</p>
         <dl className="grid gap-2 text-sm sm:grid-cols-[10rem_1fr]">
