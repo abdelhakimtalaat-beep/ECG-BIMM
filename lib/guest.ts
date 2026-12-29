@@ -45,6 +45,7 @@ export function guestApiAllowed(method: string | null, path: string | null, tabs
   }
   if (tabs.includes('/bim-tools')) {   /* BIM Tools: a guest reviews a tool, asks how to use it and proposes an update (the route checks who may do what) */
     if (/^bim-tools\/[0-9a-f-]{36}\/feedback$/i.test(p)) return method === 'GET' || method === 'POST' || method === 'DELETE';
+    if (/^bim-tools\/[0-9a-f-]{36}\/feedback\/vote$/i.test(p)) return method === 'POST';
   }
   if (tabs.includes('/wishes')) {   /* Wish list: a guest proposes ideas and votes on the ideas of other guests (the server shows him only guest ideas) */
     if (p === 'wishes') return method === 'GET' || method === 'POST';
