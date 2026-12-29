@@ -91,7 +91,6 @@ function ToolWindow({ t, canEdit, noDownload, onClose, onEdit, onDelete }: { t: 
         <p className="whitespace-pre-wrap text-sm text-slate-700">{t.brief || 'No description has been added yet.'}</p>
         <dl className="grid gap-2 text-sm sm:grid-cols-[10rem_1fr]">
           <dt className="font-semibold text-slate-600">Discipline</dt><dd className="text-slate-800">{t.discipline ?? 'General'}</dd>
-          {t.server_path && <><dt className="font-semibold text-slate-600">Path on ECG server</dt><dd className="flex min-w-0 items-start gap-2"><code dir="ltr" className="min-w-0 flex-1 break-all rounded bg-slate-100 px-2 py-1 text-xs text-slate-800">{t.server_path}</code><button type="button" className="btn-ghost btn-sm shrink-0" title="Copy the path" onClick={() => { navigator.clipboard?.writeText(t.server_path!).then(() => toast('Path copied'), () => toast('Could not copy. Select the path and copy it.', 'err')); }}><Copy size={14} />Copy</button></dd></>}
         </dl>
       </div>}
       {tab === 'versions' && (vs.length ? <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">{vs.map((v, i) => <li key={v.id} className="flex flex-wrap items-start gap-3 px-3 py-2.5 text-sm">
@@ -105,6 +104,7 @@ function ToolWindow({ t, canEdit, noDownload, onClose, onEdit, onDelete }: { t: 
         {src && (src.kind === 'file' ? <video className="aspect-video w-full rounded-xl bg-slate-900" src={src.src} controls playsInline /> : src.kind === 'embed' ? <iframe className="aspect-video w-full rounded-xl bg-slate-900" src={src.src} title={`${t.name} tutorial`} allow="fullscreen; picture-in-picture; encrypted-media" allowFullScreen referrerPolicy="no-referrer" /> : null)}
         {t.tutorial_url && <a className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 underline" href={t.tutorial_url} target="_blank" rel="noopener noreferrer">{src && src.kind !== 'external' ? <ExternalLink size={14} /> : <Play size={14} />}{src && src.kind !== 'external' ? 'Video does not play? Open it in a new tab' : 'Open the tutorial video'}</a>}
         {t.tutorial ? <p className="whitespace-pre-wrap text-sm text-slate-700">{t.tutorial}</p> : !t.tutorial_url && <p className="text-sm text-slate-500">No tutorial has been added yet.</p>}
+        {t.server_path && <div className="space-y-1"><p className="text-sm font-semibold text-slate-600">Path on ECG Server</p><div className="flex min-w-0 items-start gap-2"><code dir="ltr" className="min-w-0 flex-1 break-all rounded bg-slate-100 px-2 py-1 text-xs text-slate-800">{t.server_path}</code><button type="button" className="btn-ghost btn-sm shrink-0" title="Copy the path" onClick={() => { navigator.clipboard?.writeText(t.server_path!).then(() => toast('Path copied'), () => toast('Could not copy. Select the path and copy it.', 'err')); }}><Copy size={14} />Copy</button></div></div>}
       </div>}
     </div>
   </Modal>;
@@ -154,7 +154,6 @@ function ToolForm({ tool, onClose, onSaved }: { tool: Tool | null; onClose: () =
       <Field label="Tool name *"><input className="input" value={f.name} onChange={(e) => set('name', e.target.value)} maxLength={120} autoFocus /></Field>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Discipline *"><select className="input" value={f.discipline} onChange={(e) => set('discipline', e.target.value)}><option value="">Select the discipline</option>{TOOL_DISCIPLINES.map((d) => <option key={d} value={d}>{d}</option>)}</select></Field>
-        <Field label="Path on ECG Server" hint="Where the tool files are kept, for example \\server\folder\tool."><input className="input" dir="ltr" value={f.server_path} onChange={(e) => set('server_path', e.target.value)} maxLength={500} /></Field>
       </div>
       <div>
         <p className="label">Software *</p>
@@ -166,6 +165,7 @@ function ToolForm({ tool, onClose, onSaved }: { tool: Tool | null; onClose: () =
         <Field label="Tutorial video link" hint="YouTube, Vimeo, a .mp4 file or any web page."><input className="input" dir="ltr" placeholder="https://" value={f.tutorial_url} onChange={(e) => set('tutorial_url', e.target.value)} maxLength={1000} /></Field>
         <Field label="Tutorial steps (optional)" hint="How to install and use it, step by step."><textarea className="input min-h-[80px]" value={f.tutorial} onChange={(e) => set('tutorial', e.target.value)} maxLength={8000} /></Field>
       </div>
+        <Field label="Path on ECG Server" hint="Where the tool files are kept, for example \\server\folder\tool."><input className="input" dir="ltr" value={f.server_path} onChange={(e) => set('server_path', e.target.value)} maxLength={500} /></Field>
       <div>
         <div className="flex items-center justify-between"><p className="label">Versions and setup files</p><button type="button" className="btn-secondary btn-sm" onClick={() => setVs((a) => [newVer(), ...a])}><Plus size={14} />Add version</button></div>
         {!vs.length && <p className="text-sm text-slate-500">No version yet. Add one to give people a setup file to download.</p>}
