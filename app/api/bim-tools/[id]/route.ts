@@ -49,8 +49,8 @@ export async function DELETE(_: Request, ctx: { params: Promise<{ id: string }> 
   return handle(async () => {
     const me = await requireUser(['admin', 'bim_manager']); const id = z.string().uuid().parse((await ctx.params).id);
     await tx(async (c) => {
-      const cur = (await c.query('select name,icon_id from bim_tools where id=$1 for update', [id])).rows[0]; if (!cur) throw new ApiError(404, 'Tool not found');
-      const ids: string[] = [...((await c.query('select file_id from bim_tool_versions where tool_id=$1 and file_id is not null', [id])).rows as { file_id: string }[]).map((r) => r.file_id), ...(cur.icon_id ? [cur.icon_id] : [])];
+      const cur = (await c.query('select name,icon_id,guide_id from bim_tools where id=$1 for update', [id])).rows[0]; if (!cur) throw new ApiError(404, 'Tool not found');
+      const ids: string[] = [...((await c.query('select file_id from bim_tool_versions where tool_id=$1 and file_id is not null', [id])).rows as { file_id: string }[]).map((r) => r.file_id), ...(cur.icon_id ? [cur.icon_id] : []), ...(cur.guide_id ? [cur.guide_id] : [])];
       await c.query('delete from bim_tools where id=$1', [id]);
       if (ids.length) await c.query('delete from attachments where id = any($1::uuid[])', [ids]);
       await audit(c, me.email, 'delete', 'bim_tool', id, `Deleted BIM tool "${cur.name}"`);

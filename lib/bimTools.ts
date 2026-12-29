@@ -2,6 +2,8 @@
 export const TOOL_SOFTWARE = ['Revit', 'Civil 3D', 'Navisworks', 'Autodesk Forma', 'AutoCAD', 'Plant 3D', 'InfraWorks', 'ArcGIS', 'Dynamo', 'ACC', 'Other'] as const;
 export const TOOL_DISCIPLINES = ['Architecture', 'Structure', 'MEP', 'Landscape', 'Infrastructure', 'HVAC', 'Electrical', 'Fire Protection', 'Plumbing', 'BIM', 'Coordination', 'General'] as const;
 export const TOOL_FILE_MAX = 4 * 1024 * 1024;   /* keeps the upload under the hosting body limit; bigger setup files are given as a link */
+/** A user guide must really be a PDF (the file starts with %PDF-), whatever its name says. */
+export const isPdf = (b: ArrayLike<number>) => b.length > 5 && b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46 && b[4] === 0x2d;
 export const TOOL_ICON_MAX = 2 * 1024 * 1024;
 /** Setup files: installers, add-in packages, scripts and documents. Anything else is refused. */
 export const TOOL_FILE_EXTS = ['exe', 'msi', 'zip', '7z', 'rar', 'addin', 'dll', 'bundle', 'dyn', 'dyf', 'dynamo', 'py', 'pdf', 'txt', 'docx', 'xlsx', 'rfa', 'rvt', 'nwf'] as const;

@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   return handle(async () => {
     const me = await requireTab('/bim-tools');
-    const tools = await q<any>(`select id,name,icon_id,discipline,${me.is_guest ? 'null::text' : 'server_path'} as server_path,software,software_versions,brief,tutorial,tutorial_url,general_access,created_at,updated_at from bim_tools ${me.is_guest ? 'where general_access' : ''} order by lower(name)`);   /* general-access accounts see only the tools the Administrator ticked */
+    const tools = await q<any>(`select id,name,icon_id,discipline,guide_id,guide_name,guide_size,${me.is_guest ? 'null::text' : 'server_path'} as server_path,software,software_versions,brief,tutorial,tutorial_url,general_access,created_at,updated_at from bim_tools ${me.is_guest ? 'where general_access' : ''} order by lower(name)`);   /* general-access accounts see only the tools the Administrator ticked */
     const versions = (await q<any>('select id,tool_id,version,released::text as released,notes,file_id,file_name,file_size,file_url from bim_tool_versions order by tool_id,position')).filter((v) => tools.some((t) => t.id === v.tool_id));
     return ok({ tools: tools.map((t) => ({ ...t, versions: versions.filter((v) => v.tool_id === t.id).map(({ tool_id, ...v }) => v) })) });
   });
