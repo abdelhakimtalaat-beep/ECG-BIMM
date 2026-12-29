@@ -1,11 +1,13 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ImagePlus, Plus, Trash2 } from 'lucide-react';
+import { ArrowRightLeft, ImagePlus, Plus, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useApp } from '@/components/store';
 import { useProfile } from '@/components/profile';
 import { Badge, Confirm, Empty, Field, Modal, PageHeader, SearchBox, Spinner, useToast } from '@/components/ui';
 import { api, fmtDateTime } from '@/lib/client';
+import { ConvertDialog } from '@/components/ConvertDialog';
+import { AI_REQUEST_TYPES } from '@/lib/aiTickets';
 import { PRIORITIES, SOFTWARE, STATUS_LABEL, TICKET_STATUSES, TICKET_TYPES, RD_LABEL, canAnswer, canAssign, canReopen, canResolve, canReturn, isAdmin, isBimType, parseWatchers, problemHint, priorityRank, ticketNo, validateNew, validateWatchers } from '@/lib/tickets';
 
 interface Row { is_public?: boolean; id: string; ticket_no: number; ticket_type: string; project_name: string; software: string; title: string; priority: string; status: string; requester_id: string | null; requester_name: string; assignee_id: string | null; assignee_name: string | null; recipient?: boolean; created_at: string; updated_at: string }
@@ -122,7 +124,7 @@ function NewQuery({ onClose, onDone }: { onClose: () => void; onDone: () => void
 
 function TicketModal({ id, reviewer, onClose, onChanged }: { id: string; reviewer: boolean; onClose: () => void; onChanged: () => Promise<any> | void }) {
   const { me } = useApp(); const toast = useToast(); const admin = isAdmin(me); const canReview = admin || reviewer; const { ask } = useProfile();
-  const [d, setD] = useState<{ ticket: Detail; events: { at: string; by_name: string; action: string; note: string | null; body?: string | null; image_id?: string | null }[]; people: Person[] } | null>(null); const [busy, setBusy] = useState(false); const [del, setDel] = useState(false);
+  const [d, setD] = useState<{ ticket: Detail; events: { at: string; by_name: string; action: string; note: string | null; body?: string | null; image_id?: string | null }[]; people: Person[] } | null>(null); const [busy, setBusy] = useState(false); const [del, setDel] = useState(false); const [conv, setConv] = useState(false);
   const [assignee, setAssignee] = useState(''); const [handNote, setHandNote] = useState(''); const [text, setText] = useState(''); const [img, setImg] = useState<string | null>(null); const [note, setNote] = useState(''); const [watch, setWatch] = useState(''); const [er, setEr] = useState({ open: false, text: '', by: '', at: '', img: null as string | null });
   const refresh = useCallback(async () => { const r = await api<any>(`/api/tickets/${id}`); setD(r); const t: Detail = r.ticket; setAssignee(''); setHandNote(''); setText(t.status === 'Answered' ? t.draft_answer ?? '' : ''); setImg(t.status === 'Answered' ? t.draft_image_id ?? null : null); setNote(''); setWatch((t.watchers ?? []).join(', ')); }, [id]);
   useEffect(() => { refresh().catch((e) => { toast(e.message, 'err'); onClose(); }); }, [refresh]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -130,7 +132,7 @@ function TicketModal({ id, reviewer, onClose, onChanged }: { id: string; reviewe
   if (!d) return <Modal open onClose={onClose} title="Ticket" footer={<button className="btn-secondary" onClick={onClose}>Close</button>}><Spinner label="Loading" /></Modal>;
   const t = d.ticket; const u = { id: me.id, role: me.role, reviewer }; const lite = { status: t.status, requester_id: t.requester_id, assignee_id: t.assignee_id, recipient: !!t.recipient };
   const row = (k: string, v: React.ReactNode) => v ? <div className="flex gap-2 py-0.5 text-sm"><dt className="w-28 shrink-0 text-slate-500">{k}</dt><dd className="min-w-0 flex-1 break-words">{v}</dd></div> : null;
-  return (<Modal open onClose={onClose} wide title={`${ticketNo(t.ticket_no, t.ticket_type)} · ${t.title}`} footer={<><button className="btn-secondary" onClick={onClose}>Close</button>{admin && <button className="btn-danger ml-auto" onClick={() => setDel(true)}><Trash2 size={14} />Delete</button>}</>}>
+  return (<Modal open onClose={onClose} wide title={`${ticketNo(t.ticket_no, t.ticket_type)} · ${t.title}`} footer={<><button className="btn-secondary" onClick={onClose}>Close</button>{admin && <button className="btn-secondary ml-auto" onClick={() => setConv(true)}><ArrowRightLeft size={14} />Convert to New Idea</button>}{admin && <button className="btn-danger" onClick={() => setDel(true)}><Trash2 size={14} />Delete</button>}</>}>
     <div className="mb-3 flex flex-wrap items-center gap-2"><Badge tone={STONE[t.status]}>{STATUS_LABEL[t.status]}</Badge><Badge tone={PTONE[t.priority]}>{t.priority}</Badge><Badge tone={isBimType(t.ticket_type) ? 'blue' : 'gray'}>{t.ticket_type}</Badge></div>
     <dl>{row('Project', t.project_name)}{row('Software', t.software)}{row('From', `${t.requester_name}${t.requester_email ? ` (${t.requester_email})` : ''}`)}{row('Position', t.requester_position)}{row('Department', t.requester_department)}{row('Branch', t.requester_branch)}{row('Graduation year', t.requester_graduation_year == null ? null : String(t.requester_graduation_year))}{row('Extension', t.extension)}{row('Mobile', t.mobile)}{row('Assigned to', t.assignee_name)}{row('Task', t.task ? `${t.task.assignee_name ?? '—'} · ${t.task.status} (Tasks tab)` : null)}{row('Sent', fmtDateTime(new Date(t.created_at)))}</dl>
     {(t.can_watch || !!t.watchers?.length) && <div className="mt-3 rounded-lg border border-slate-200 p-3"><p className="label">Watchers</p>
@@ -181,6 +183,7 @@ function TicketModal({ id, reviewer, onClose, onChanged }: { id: string; reviewe
       <div className="mt-3 flex gap-2"><button className="btn-primary btn-sm" disabled={busy || er.text.trim().length < 3 || er.by.trim().length < 2 || !er.at} onClick={async () => { await run({ action: 'add_response', text: er.text, by: er.by, at: new Date(er.at).toISOString(), image_id: er.img }, 'Earlier response added'); setEr({ open: false, text: '', by: '', at: '', img: null }); }}>Add to history</button><button className="btn-ghost btn-sm" onClick={() => setEr({ open: false, text: '', by: '', at: '', img: null })}>Cancel</button></div></div>}</div>}
 
     <div className="mt-4"><p className="label">History</p><ol className="space-y-1.5 border-l-2 border-slate-200 pl-3 text-sm">{d.events.map((e, i) => <li key={i}><span className="font-medium">{e.action}</span> <span className="text-slate-500">· {e.by_name} · {fmtDateTime(new Date(e.at))}</span>{e.note && !e.body && e.action !== 'Reopened' && !e.action.startsWith('Handed over') && e.action !== 'Returned to the engineer' && <p className="whitespace-pre-wrap text-slate-600">{e.note}</p>}</li>)}</ol></div>
+    {conv && <ConvertDialog title={`Convert ${ticketNo(t.ticket_no, t.ticket_type)} to New Idea`} intro="The ticket moves to the New Idea tab with the type you choose. It gets a new number, and the requester is told by e-mail." warning="This ticket is removed from BIM Support (its answer, if any, is kept as a comment). The idea fields that BIM Support does not have are filled with a note, so ask the requester or edit them if needed. This cannot be undone." label="New Idea type" options={AI_REQUEST_TYPES} confirmLabel="Convert" onClose={() => setConv(false)} onConfirm={async (request_type) => { try { const r: any = await api(`/api/tickets/${id}/convert`, { method: 'POST', body: { request_type } }); toast(`Converted to New Idea ${r?.number ?? ''}`); setConv(false); await onChanged(); onClose(); } catch (e: any) { toast(e.message, 'err'); } }} />}
     <Confirm open={del} title="Delete ticket" message={`Delete ${ticketNo(t.ticket_no, t.ticket_type)} and its images?`} confirmLabel="Delete" danger onClose={() => setDel(false)} onConfirm={async () => { setDel(false); try { await api(`/api/tickets/${id}`, { method: 'DELETE' }); toast('Ticket deleted'); onChanged(); onClose(); } catch (e: any) { toast(e.message, 'err'); } }} />
   </Modal>);
 }

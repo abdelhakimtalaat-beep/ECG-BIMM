@@ -1,6 +1,8 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ExternalLink, FileUp, Link2, Lock, Paperclip, ThumbsUp, Trash2 } from 'lucide-react';
+import { ArrowRightLeft, ExternalLink, FileUp, Link2, Lock, Paperclip, ThumbsUp, Trash2 } from 'lucide-react';
+import { ConvertDialog } from '@/components/ConvertDialog';
+import { TICKET_TYPES } from '@/lib/tickets';
 import { Badge, Confirm, Drawer, Field, Spinner, useToast } from '@/components/ui';
 import { useProfile } from '@/components/profile';
 import { useApp } from '@/components/store';
@@ -16,7 +18,7 @@ const Sec = ({ title, children, right }: { title: string; children: React.ReactN
 const Row2 = ({ k, v }: { k: string; v: React.ReactNode }) => (v === null || v === undefined || v === '' ? null : <div className="flex gap-2 py-0.5 text-sm"><dt className="w-36 shrink-0 text-slate-500">{k}</dt><dd className="min-w-0 flex-1 whitespace-pre-wrap break-words">{v}</dd></div>);
 
 export function TicketDrawer({ id, ctx, onClose }: { id: string; ctx: Ctx; onClose: () => void }) {
-  const { me } = useApp(); const toast = useToast(); const { ask } = useProfile(); const [d, setD] = useState<Detail | null>(null); const [busy, setBusy] = useState(false); const [del, setDel] = useState(false);
+  const { me } = useApp(); const toast = useToast(); const { ask } = useProfile(); const [d, setD] = useState<Detail | null>(null); const [busy, setBusy] = useState(false); const [conv, setConv] = useState(false); const [del, setDel] = useState(false);
   const load = useCallback(async () => { const r = await api<Detail>(`/api/ai-tickets/${id}`); setD(r); }, [id]);
   useEffect(() => { load().catch((e) => { toast(e.message, 'err'); onClose(); }); }, [load]);   // eslint-disable-line react-hooks/exhaustive-deps
   const run = async (body: any, ok: string, then?: () => void): Promise<boolean> => { setBusy(true); try { await api(`/api/ai-tickets/${id}`, { method: 'PATCH', body }); toast(ok); await load(); await ctx.reload(); then?.(); return true; } catch (e: any) { toast(e.message, 'err'); return false; } finally { setBusy(false); } };
@@ -44,7 +46,8 @@ export function TicketDrawer({ id, ctx, onClose }: { id: string; ctx: Ctx; onClo
     <Conversation d={d} busy={busy} run={run} ask={ask} />
     <Files d={d} id={id} reload={async () => { await load(); await ctx.reload(); }} run={run} meId={me.id} />
     <Sec title="History and audit trail"><ol className="space-y-1 text-xs text-slate-600">{d.events.map((e, i) => <li key={i} className="flex flex-wrap gap-x-2"><span className="whitespace-nowrap text-slate-400">{fmtDateTime(e.at)}</span><b className="text-slate-700">{e.by_name}</b><span>{e.action}{e.from_status && e.to_status ? `: ${e.from_status} → ${e.to_status}` : ''}{e.note ? ` (${e.note})` : ''}</span>{e.internal && <span className="text-amber-600">internal</span>}</li>)}</ol></Sec>
-    {can.admin && <div className="mt-6 flex"><button className="btn-danger ml-auto" onClick={() => setDel(true)}><Trash2 size={14} />Delete request</button></div>}
+    {can.admin && <div className="mt-6 flex gap-2"><button className="btn-secondary ml-auto" onClick={() => setConv(true)}><ArrowRightLeft size={14} />Convert to BIM Support</button><button className="btn-danger" onClick={() => setDel(true)}><Trash2 size={14} />Delete request</button></div>}
+    {conv && <ConvertDialog title={`Convert ${aiNo(t.ticket_no, t.request_type)} to BIM Support`} intro="The request moves to the BIM Support tab as a ticket of the type you choose, with status New. It gets a new number, and the requester is told by e-mail. Assign it there." warning="The request is removed from New Idea together with its votes, evaluation, history and extra files. Only its text, the first image and the comments visible to the requester are kept in BIM Support. This cannot be undone." label="BIM Support ticket type" options={TICKET_TYPES} confirmLabel="Convert" onClose={() => setConv(false)} onConfirm={async (ticket_type) => { try { const r: any = await api(`/api/ai-tickets/${id}/convert`, { method: 'POST', body: { ticket_type } }); toast(`Converted to BIM Support ${r?.number ?? ''}`); setConv(false); await ctx.reload(); onClose(); } catch (e: any) { toast(e.message, 'err'); } }} />}
     <Confirm open={del} title="Delete request" message={`Delete ${aiNo(t.ticket_no, t.request_type)} with its comments, history, votes and files? This cannot be undone.`} confirmLabel="Delete" danger onClose={() => setDel(false)} onConfirm={async () => { setDel(false); try { await api(`/api/ai-tickets/${id}`, { method: 'DELETE' }); toast('Request deleted'); await ctx.reload(); onClose(); } catch (e: any) { toast(e.message, 'err'); } }} />
   </Drawer>);
 }
