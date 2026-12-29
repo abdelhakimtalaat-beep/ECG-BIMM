@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   return handle(async () => {
     const me = await requireTab('/bim-tools');
-    const tools = await q<any>(`select id,name,icon_id,software,software_versions,brief,tutorial,tutorial_url,general_access,created_at,updated_at from bim_tools ${me.is_guest ? 'where general_access' : ''} order by lower(name)`);   /* general-access accounts see only the tools the Administrator ticked */
+    const tools = await q<any>(`select id,name,icon_id,discipline,${me.is_guest ? 'null::text' : 'server_path'} as server_path,software,software_versions,brief,tutorial,tutorial_url,general_access,created_at,updated_at from bim_tools ${me.is_guest ? 'where general_access' : ''} order by lower(name)`);   /* general-access accounts see only the tools the Administrator ticked */
     const versions = (await q<any>('select id,tool_id,version,released::text as released,notes,file_id,file_name,file_size,file_url from bim_tool_versions order by tool_id,position')).filter((v) => tools.some((t) => t.id === v.tool_id));
     return ok({ tools: tools.map((t) => ({ ...t, versions: versions.filter((v) => v.tool_id === t.id).map(({ tool_id, ...v }) => v) })) });
   });
@@ -19,7 +19,7 @@ export async function POST(req: Request) {
     const me = await requireUser(['admin', 'bim_manager']);
     const r = cleanTool(await json(req)); if (!r.ok || !r.tool) throw new ApiError(400, r.error ?? 'Invalid tool'); const t = r.tool;
     return ok(await tx(async (c) => {
-      const id = (await c.query(`insert into bim_tools(name,software,software_versions,brief,tutorial,tutorial_url,created_by) values($1,$2,$3,$4,$5,$6,$7) returning id`, [t.name, t.software, t.software_versions, t.brief, t.tutorial, t.tutorial_url, me.email])).rows[0].id as string;
+      const id = (await c.query(`insert into bim_tools(name,discipline,server_path,software,software_versions,brief,tutorial,tutorial_url,created_by) values($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`, [t.name, t.discipline, t.server_path, t.software, t.software_versions, t.brief, t.tutorial, t.tutorial_url, me.email])).rows[0].id as string;
       const versions: string[] = [];
       for (const [i, v] of t.versions.entries()) versions.push((await c.query(`insert into bim_tool_versions(tool_id,version,released,notes,file_url,position) values($1,$2,$3,$4,$5,$6) returning id`, [id, v.version, v.released, v.notes, v.file_url, i])).rows[0].id);
       await audit(c, me.email, 'create', 'bim_tool', id, `Added BIM tool "${t.name}" with ${t.versions.length} version(s)`);

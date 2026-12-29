@@ -1,5 +1,6 @@
 // BIM Tools library (add-ins and tools with versions and setup files). Pure (no imports, so the tests can load it); unit tested.
 export const TOOL_SOFTWARE = ['Revit', 'Civil 3D', 'Navisworks', 'Autodesk Forma', 'AutoCAD', 'Plant 3D', 'InfraWorks', 'ArcGIS', 'Dynamo', 'ACC', 'Other'] as const;
+export const TOOL_DISCIPLINES = ['Architecture', 'Structure', 'MEP', 'Landscape', 'Infrastructure', 'HVAC', 'Electrical', 'Fire Protection', 'Plumbing', 'BIM', 'Coordination', 'General'] as const;
 export const TOOL_FILE_MAX = 4 * 1024 * 1024;   /* keeps the upload under the hosting body limit; bigger setup files are given as a link */
 export const TOOL_ICON_MAX = 2 * 1024 * 1024;
 /** Setup files: installers, add-in packages, scripts and documents. Anything else is refused. */
@@ -8,7 +9,7 @@ export const toolFileExt = (name: string) => (String(name ?? '').match(/\.([A-Za
 export const toolFileOk = (name: string) => (TOOL_FILE_EXTS as readonly string[]).includes(toolFileExt(name));
 
 export interface ToolVersionIn { id?: string | null; version: string; released: string | null; notes: string | null; file_url: string | null; keep_file: boolean }
-export interface ToolIn { name: string; software: string[]; software_versions: string | null; brief: string | null; tutorial: string | null; tutorial_url: string | null; versions: ToolVersionIn[] }
+export interface ToolIn { name: string; discipline: string; server_path: string | null; software: string[]; software_versions: string | null; brief: string | null; tutorial: string | null; tutorial_url: string | null; versions: ToolVersionIn[] }
 const str = (v: unknown, max: number) => { const s = String(v ?? '').replace(/\r\n/g, '\n').trim(); return s.length > max ? null : s; };
 import { videoLink } from './video.ts';
 const link = (v: unknown): string | null | undefined => { const s = videoLink(v); if (!s) return null; if (s.length > 1000 || !/^https?:\/\//i.test(s)) return undefined; try { new URL(s); return s; } catch { return undefined; } };
@@ -18,6 +19,8 @@ const isDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Dat
 /** Checks and tidies what the form sends. Returns the clean tool, or the message to show. */
 export function cleanTool(b: any): { ok: boolean; tool?: ToolIn; error?: string } {
   const name = str(b?.name, 120); if (!name || name.length < 2) return { ok: false, error: 'Enter the tool name (2 to 120 characters)' };
+  const discipline = String(b?.discipline ?? '').trim(); if (!(TOOL_DISCIPLINES as readonly string[]).includes(discipline)) return { ok: false, error: 'Select the discipline of this tool' };
+  const server_path = str(b?.server_path, 500); if (server_path === null) return { ok: false, error: 'The path on the ECG server is too long (500 characters at most)' };
   const software = ([...new Set<string>((Array.isArray(b?.software) ? b.software : []).map((s: unknown) => String(s)))] as string[]).filter((s) => (TOOL_SOFTWARE as readonly string[]).includes(s)) as string[];
   if (!software.length) return { ok: false, error: 'Select the software this tool works with' };
   const sv = str(b?.software_versions, 120), brief = str(b?.brief, 2000), tut = str(b?.tutorial, 8000);
@@ -34,7 +37,7 @@ export function cleanTool(b: any): { ok: boolean; tool?: ToolIn; error?: string 
     const id = v?.id ? String(v.id) : null; if (id && !UUID.test(id)) return { ok: false, error: 'Invalid version' };
     versions.push({ id, version: ver, released: rel || null, notes: notes || null, file_url: fu, keep_file: v?.keep_file !== false });
   }
-  return { ok: true, tool: { name, software, software_versions: sv || null, brief: brief || null, tutorial: tut || null, tutorial_url: tu, versions } };
+  return { ok: true, tool: { name, discipline, server_path: server_path || null, software, software_versions: sv || null, brief: brief || null, tutorial: tut || null, tutorial_url: tu, versions } };
 }
 
 /** Natural version order: 1.10 is newer than 1.9; a leading "v" is ignored; text parts sort after numbers. */

@@ -1,14 +1,14 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Download, ExternalLink, FileUp, ImagePlus, Pencil, Play, Plus, Puzzle, Trash2, X } from 'lucide-react';
+import { Copy, Download, ExternalLink, FileUp, ImagePlus, Pencil, Play, Plus, Puzzle, Trash2, X } from 'lucide-react';
 import { useApp } from '@/components/store';
 import { Badge, Confirm, Empty, Field, Modal, PageHeader, SearchBox, Spinner, useToast } from '@/components/ui';
 import { api, fmtDate } from '@/lib/client';
-import { TOOL_FILE_EXTS, TOOL_FILE_MAX, TOOL_SOFTWARE, fileSizeText, latestOf, newestFirst, toolFileOk } from '@/lib/bimTools';
+import { TOOL_DISCIPLINES, TOOL_FILE_EXTS, TOOL_FILE_MAX, TOOL_SOFTWARE, fileSizeText, latestOf, newestFirst, toolFileOk } from '@/lib/bimTools';
 import { videoSrc } from '@/lib/video';
 
 interface Ver { id: string; version: string; released: string | null; notes: string | null; file_id: string | null; file_name: string | null; file_size: number | null; file_url: string | null }
-interface Tool { id: string; name: string; icon_id: string | null; software: string[]; software_versions: string | null; brief: string | null; tutorial: string | null; tutorial_url: string | null; general_access?: boolean; versions: Ver[] }
+interface Tool { id: string; name: string; icon_id: string | null; discipline?: string; server_path?: string | null; software: string[]; software_versions: string | null; brief: string | null; tutorial: string | null; tutorial_url: string | null; general_access?: boolean; versions: Ver[] }
 
 /** The icon is shrunk to 256 px and kept as PNG (a transparent background stays transparent). */
 async function iconBlob(file: File): Promise<Blob> {
@@ -25,12 +25,12 @@ function Icon({ t, size = 'h-14 w-14' }: { t: { name: string; icon_id: string | 
 export default function BimToolsPage() {
   const { me } = useApp(); const toast = useToast(); const canEdit = me.role === 'admin' || me.role === 'bim_manager';
   const noDownload = false;   /* general access only sees the tools the Administrator ticked, and may download those (the server enforces it) */
-  const [tools, setTools] = useState<Tool[] | null>(null); const [term, setTerm] = useState(''); const [sw, setSw] = useState('');
+  const [tools, setTools] = useState<Tool[] | null>(null); const [term, setTerm] = useState(''); const [sw, setSw] = useState(''); const [disc, setDisc] = useState('');
   const [open, setOpen] = useState<string | null>(null); const [edit, setEdit] = useState<Tool | 'new' | null>(null); const [del, setDel] = useState<Tool | null>(null);
   const load = useCallback(async () => { try { setTools((await api<{ tools: Tool[] }>('/api/bim-tools')).tools); } catch (e: any) { toast(e.message, 'err'); setTools([]); } }, [toast]);
   useEffect(() => { load(); }, [load]);
   const toggleGeneral = async (t: Tool) => { try { await api(`/api/bim-tools/${t.id}`, { method: 'PATCH', body: { general_access: !t.general_access } }); toast(t.general_access ? `${t.name}: removed from general access` : `${t.name}: available for general access`); await load(); } catch (e: any) { toast(e.message, 'err'); } };
-  const shown = useMemo(() => (tools ?? []).filter((t) => (!sw || t.software.includes(sw)) && (!term.trim() || `${t.name} ${t.brief ?? ''} ${t.software.join(' ')}`.toLowerCase().includes(term.trim().toLowerCase()))), [tools, term, sw]);
+  const shown = useMemo(() => (tools ?? []).filter((t) => (!sw || t.software.includes(sw)) && (!disc || (t.discipline ?? 'General') === disc) && (!term.trim() || `${t.name} ${t.brief ?? ''} ${t.software.join(' ')} ${t.discipline ?? ''}`.toLowerCase().includes(term.trim().toLowerCase()))), [tools, term, sw, disc]);
   const used = useMemo(() => TOOL_SOFTWARE.filter((s) => (tools ?? []).some((t) => t.software.includes(s))), [tools]);
   const detail = tools?.find((t) => t.id === open) ?? null;
 
@@ -40,10 +40,11 @@ export default function BimToolsPage() {
       {tools.length > 0 && <div className="flex flex-wrap items-center gap-2">
         <div className="w-64 max-w-full"><SearchBox value={term} onChange={setTerm} placeholder="Search tools" /></div>
         <select className="input w-44" aria-label="Software" value={sw} onChange={(e) => setSw(e.target.value)}><option value="">All software</option>{used.map((s) => <option key={s} value={s}>{s}</option>)}</select>
+        <select className="input w-48" aria-label="Discipline" value={disc} onChange={(e) => setDisc(e.target.value)}><option value="">All disciplines</option>{TOOL_DISCIPLINES.map((d) => <option key={d} value={d}>{d}</option>)}</select>
         <span className="text-sm text-slate-500">{shown.length} of {tools.length} tools</span>
       </div>}
       {!tools.length && <Empty title="No BIM tools yet" hint={canEdit ? 'Press “New BIM Tool” to add the first one.' : 'The BIM team has not added a tool yet.'} action={canEdit ? <button className="btn-primary" onClick={() => setEdit('new')}><Plus size={14} />New BIM Tool</button> : undefined} />}
-      {tools.length > 0 && !shown.length && <Empty title="No tool matches" hint="Clear the search or choose All software." />}
+      {tools.length > 0 && !shown.length && <Empty title="No tool matches" hint="Clear the search or choose All software and All disciplines." />}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {shown.map((t) => { const last = latestOf<Ver>(t.versions); return <article key={t.id} className="card flex flex-col rounded-2xl border-2 border-slate-200 p-4 transition hover:border-brand-300 hover:shadow-lg">
           <div className="flex items-start gap-3">
@@ -51,7 +52,7 @@ export default function BimToolsPage() {
             <div className="min-w-0 flex-1"><h2 className="truncate text-base font-semibold text-brand-900" title={t.name}>{t.name}</h2>
               <p className="mt-0.5 text-xs text-slate-500">{last ? <>Version <b className="text-slate-700">{last.version}</b>{last.released ? ` · ${fmtDate(last.released)}` : ''}</> : 'No version yet'}</p></div>
           </div>
-          <div className="mt-2 flex flex-wrap gap-1">{t.software.map((s) => <Badge key={s} tone="blue">{s}</Badge>)}{t.software_versions && <Badge title="Supported software versions">{t.software_versions}</Badge>}</div>
+          <div className="mt-2 flex flex-wrap gap-1">{t.software.map((s) => <Badge key={s} tone="blue">{s}</Badge>)}<Badge tone="green" title="Discipline">{t.discipline ?? 'General'}</Badge>{t.software_versions && <Badge title="Supported software versions">{t.software_versions}</Badge>}</div>
           <p className="mt-2 line-clamp-3 flex-1 whitespace-pre-wrap text-sm text-slate-600">{t.brief || 'No description yet.'}</p>
           {me.role === 'admin' && <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-slate-600" title="Tick to make this tool visible, with its files, to general access accounts"><input type="checkbox" className="h-4 w-4 accent-emerald-600" checked={!!t.general_access} onChange={() => toggleGeneral(t)} />Available for general access</label>}
           <div className="mt-3 flex flex-wrap gap-2">
@@ -77,7 +78,7 @@ function DownloadLink({ v, className, label }: { v: Ver; className: string; labe
 
 /** One tool in its own window: overview, versions with setup files, and the tutorial. */
 function ToolWindow({ t, canEdit, noDownload, onClose, onEdit, onDelete }: { t: Tool; canEdit: boolean; noDownload: boolean; onClose: () => void; onEdit: () => void; onDelete: () => void }) {
-  const [tab, setTab] = useState<'overview' | 'versions' | 'tutorial'>('overview'); const vs = useMemo<Ver[]>(() => newestFirst<Ver>(t.versions), [t.versions]); const last = vs[0] ?? null; const src = videoSrc(t.tutorial_url);
+  const toast = useToast(); const [tab, setTab] = useState<'overview' | 'versions' | 'tutorial'>('overview'); const vs = useMemo<Ver[]>(() => newestFirst<Ver>(t.versions), [t.versions]); const last = vs[0] ?? null; const src = videoSrc(t.tutorial_url);
   const tabs: [typeof tab, string][] = [['overview', 'Overview'], ['versions', `Versions (${vs.length})`], ['tutorial', 'Tutorial']];
   return <Modal open wide onClose={onClose} title={t.name} footer={<>{canEdit && <><button className="btn-ghost btn-sm mr-auto text-red-600" onClick={onDelete}><Trash2 size={14} />Delete</button><button className="btn-secondary" onClick={onEdit}><Pencil size={14} />Edit</button></>}<button className="btn-primary" onClick={onClose}>Close</button></>}>
     <div className="space-y-4">
@@ -86,7 +87,13 @@ function ToolWindow({ t, canEdit, noDownload, onClose, onEdit, onDelete }: { t: 
           <p className="mt-1 text-sm text-slate-600">{t.software_versions ? <>Works with: <b>{t.software_versions}</b></> : null}{t.software_versions && last ? ' · ' : ''}{last ? <>Latest version: <b>{last.version}</b>{last.released ? ` (${fmtDate(last.released)})` : ''}</> : 'No version yet'}</p>
           {last && !noDownload && (last.file_id || last.file_url) && <div className="mt-2"><DownloadLink v={last} className="btn-primary btn-sm" /></div>}</div></div>
       <div className="flex gap-1 border-b border-slate-200" role="tablist">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`-mb-px border-b-2 px-4 py-2 text-sm font-semibold ${tab === k ? 'border-brand-600 text-brand-800' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>{l}</button>)}</div>
-      {tab === 'overview' && <p className="whitespace-pre-wrap text-sm text-slate-700">{t.brief || 'No description has been added yet.'}</p>}
+      {tab === 'overview' && <div className="space-y-3">
+        <p className="whitespace-pre-wrap text-sm text-slate-700">{t.brief || 'No description has been added yet.'}</p>
+        <dl className="grid gap-2 text-sm sm:grid-cols-[10rem_1fr]">
+          <dt className="font-semibold text-slate-600">Discipline</dt><dd className="text-slate-800">{t.discipline ?? 'General'}</dd>
+          {t.server_path && <><dt className="font-semibold text-slate-600">Path on ECG server</dt><dd className="flex min-w-0 items-start gap-2"><code dir="ltr" className="min-w-0 flex-1 break-all rounded bg-slate-100 px-2 py-1 text-xs text-slate-800">{t.server_path}</code><button type="button" className="btn-ghost btn-sm shrink-0" title="Copy the path" onClick={() => { navigator.clipboard?.writeText(t.server_path!).then(() => toast('Path copied'), () => toast('Could not copy. Select the path and copy it.', 'err')); }}><Copy size={14} />Copy</button></dd></>}
+        </dl>
+      </div>}
       {tab === 'versions' && (vs.length ? <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">{vs.map((v, i) => <li key={v.id} className="flex flex-wrap items-start gap-3 px-3 py-2.5 text-sm">
         <div className="min-w-0 flex-1"><p className="font-semibold text-slate-800">{v.version} {i === 0 && <Badge tone="green">Latest</Badge>}</p>
           <p className="text-xs text-slate-500">{v.released ? fmtDate(v.released) : 'No date'}{v.file_name ? ` · ${v.file_name}` : ''}</p>{v.notes && <p className="mt-1 whitespace-pre-wrap text-slate-600">{v.notes}</p>}</div>
@@ -109,7 +116,7 @@ const newVer = (): VerForm => ({ key: Math.random().toString(36).slice(2), id: n
 /** Add or edit a tool. The form is saved first, then the icon and the setup files are uploaded one by one. */
 function ToolForm({ tool, onClose, onSaved }: { tool: Tool | null; onClose: () => void; onSaved: (id: string) => void }) {
   const toast = useToast(); const [busy, setBusy] = useState(false); const iconRef = useRef<HTMLInputElement>(null);
-  const [f, setF] = useState({ name: tool?.name ?? '', software_versions: tool?.software_versions ?? '', brief: tool?.brief ?? '', tutorial: tool?.tutorial ?? '', tutorial_url: tool?.tutorial_url ?? '' });
+  const [f, setF] = useState({ discipline: tool?.discipline ?? '', server_path: tool?.server_path ?? '', name: tool?.name ?? '', software_versions: tool?.software_versions ?? '', brief: tool?.brief ?? '', tutorial: tool?.tutorial ?? '', tutorial_url: tool?.tutorial_url ?? '' });
   const [sw, setSw] = useState<string[]>(tool?.software ?? []);
   const [icon, setIcon] = useState<{ blob: Blob; name: string; url: string } | null>(null); const [dropIcon, setDropIcon] = useState(false);
   const [vs, setVs] = useState<VerForm[]>(tool ? newestFirst<Ver>(tool.versions).map((v) => ({ key: v.id, id: v.id, version: v.version, released: v.released ?? '', notes: v.notes ?? '', file_url: v.file_url ?? '', old_name: v.file_name, old_size: v.file_size, keep_file: true, file: null })) : [newVer()]);
@@ -118,7 +125,7 @@ function ToolForm({ tool, onClose, onSaved }: { tool: Tool | null; onClose: () =
   const setV = (key: string, p: Partial<VerForm>) => setVs((a) => a.map((v) => (v.key === key ? { ...v, ...p } : v)));
   const pickFile = (key: string, file: File | undefined) => { if (!file) return; if (!toolFileOk(file.name)) { toast(`This file type is not accepted. Accepted: ${TOOL_FILE_EXTS.join(', ')}. Zip it, or paste a download link.`, 'err'); return; } if (file.size > TOOL_FILE_MAX) { toast('The setup file must be 4 MB or smaller. Upload a bigger file to SharePoint or the server and paste its link instead.', 'err'); return; } setV(key, { file }); };
   const save = async () => {
-    if (f.name.trim().length < 2) { toast('Enter the tool name', 'err'); return; } if (!sw.length) { toast('Select the software this tool works with', 'err'); return; }
+    if (f.name.trim().length < 2) { toast('Enter the tool name', 'err'); return; } if (!f.discipline) { toast('Select the discipline of this tool', 'err'); return; } if (!sw.length) { toast('Select the software this tool works with', 'err'); return; }
     if (vs.some((v) => !v.version.trim())) { toast('Enter the version number of every version, or remove the empty one', 'err'); return; }
     setBusy(true); let id = tool?.id ?? ''; let step = 'saving the tool';
     try {
@@ -145,6 +152,10 @@ function ToolForm({ tool, onClose, onSaved }: { tool: Tool | null; onClose: () =
           <p className="w-full text-xs text-slate-500">PNG, JPEG or WebP. A square picture with a clear background works best.</p></div>
       </div>
       <Field label="Tool name *"><input className="input" value={f.name} onChange={(e) => set('name', e.target.value)} maxLength={120} autoFocus /></Field>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Discipline *"><select className="input" value={f.discipline} onChange={(e) => set('discipline', e.target.value)}><option value="">Select the discipline</option>{TOOL_DISCIPLINES.map((d) => <option key={d} value={d}>{d}</option>)}</select></Field>
+        <Field label="Path on ECG Server" hint="Where the tool files are kept, for example \\server\folder\tool."><input className="input" dir="ltr" value={f.server_path} onChange={(e) => set('server_path', e.target.value)} maxLength={500} /></Field>
+      </div>
       <div>
         <p className="label">Software *</p>
         <div className="flex flex-wrap gap-2">{TOOL_SOFTWARE.map((s) => <label key={s} className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm ${sw.includes(s) ? 'border-brand-600 bg-brand-50 font-semibold text-brand-900' : 'border-slate-300 text-slate-700'}`}><input type="checkbox" className="accent-brand-600" checked={sw.includes(s)} onChange={() => setSw((a) => (a.includes(s) ? a.filter((x) => x !== s) : [...a, s]))} />{s}</label>)}</div>
