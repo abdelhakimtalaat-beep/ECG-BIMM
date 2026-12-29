@@ -8,7 +8,7 @@ import { TOOL_DISCIPLINES, TOOL_FILE_EXTS, TOOL_FILE_MAX, TOOL_SOFTWARE, fileSiz
 import { videoSrc } from '@/lib/video';
 
 interface Ver { id: string; version: string; released: string | null; notes: string | null; file_id: string | null; file_name: string | null; file_size: number | null; file_url: string | null }
-interface Tool { id: string; name: string; icon_id: string | null; discipline?: string; server_path?: string | null; guide_id?: string | null; guide_name?: string | null; guide_size?: number | null; software: string[]; software_versions: string | null; brief: string | null; tutorial: string | null; tutorial_url: string | null; general_access?: boolean; versions: Ver[] }
+interface Tool { id: string; name: string; icon_id: string | null; discipline?: string; server_path?: string | null; guide_id?: string | null; guide_url?: string | null; guide_name?: string | null; guide_size?: number | null; software: string[]; software_versions: string | null; brief: string | null; tutorial: string | null; tutorial_url: string | null; general_access?: boolean; versions: Ver[] }
 
 /** The icon is shrunk to 256 px and kept as PNG (a transparent background stays transparent). */
 async function iconBlob(file: File): Promise<Blob> {
@@ -103,8 +103,10 @@ function ToolWindow({ t, canEdit, noDownload, onClose, onEdit, onDelete }: { t: 
       {tab === 'tutorial' && <div className="space-y-3">
         {src && (src.kind === 'file' ? <video className="aspect-video w-full rounded-xl bg-slate-900" src={src.src} controls playsInline /> : src.kind === 'embed' ? <iframe className="aspect-video w-full rounded-xl bg-slate-900" src={src.src} title={`${t.name} tutorial`} allow="fullscreen; picture-in-picture; encrypted-media" allowFullScreen referrerPolicy="no-referrer" /> : null)}
         {t.tutorial_url && <a className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 underline" href={t.tutorial_url} target="_blank" rel="noopener noreferrer">{src && src.kind !== 'external' ? <ExternalLink size={14} /> : <Play size={14} />}{src && src.kind !== 'external' ? 'Video does not play? Open it in a new tab' : 'Open the tutorial video'}</a>}
-        {t.tutorial ? <p className="whitespace-pre-wrap text-sm text-slate-700">{t.tutorial}</p> : !t.tutorial_url && !t.guide_id && !t.server_path && <p className="text-sm text-slate-500">No help has been added for this tool yet.</p>}
-        {t.guide_id && <div className="space-y-1"><p className="text-sm font-semibold text-slate-600">User guide</p><a className="btn-secondary btn-sm inline-flex" href={`/api/files/${t.guide_id}`} download><Download size={14} />{t.guide_name || 'User guide.pdf'}{t.guide_size ? ` (${fileSizeText(t.guide_size)})` : ''}</a></div>}
+        {t.tutorial ? <p className="whitespace-pre-wrap text-sm text-slate-700">{t.tutorial}</p> : !t.tutorial_url && !t.guide_id && !t.guide_url && !t.server_path && <p className="text-sm text-slate-500">No help has been added for this tool yet.</p>}
+        {(t.guide_id || t.guide_url) && <div className="space-y-1"><p className="text-sm font-semibold text-slate-600">User guide</p><div className="flex flex-wrap gap-2">
+          {t.guide_id && <a className="btn-secondary btn-sm inline-flex" href={`/api/files/${t.guide_id}`} download><Download size={14} />{t.guide_name || 'User guide.pdf'}{t.guide_size ? ` (${fileSizeText(t.guide_size)})` : ''}</a>}
+          {t.guide_url && <a className="btn-secondary btn-sm inline-flex" href={t.guide_url} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} />{t.guide_id ? 'Open the user guide link' : 'Open the user guide (PDF)'}</a>}</div></div>}
         {t.server_path && <div className="space-y-1"><p className="text-sm font-semibold text-slate-600">Path of Tutorial Video on ECG Server</p><div className="flex min-w-0 items-start gap-2"><code dir="ltr" className="min-w-0 flex-1 break-all rounded bg-slate-100 px-2 py-1 text-xs text-slate-800">{t.server_path}</code><button type="button" className="btn-ghost btn-sm shrink-0" title="Copy the path" onClick={() => { navigator.clipboard?.writeText(t.server_path!).then(() => toast('Path copied'), () => toast('Could not copy. Select the path and copy it.', 'err')); }}><Copy size={14} />Copy</button></div></div>}
       </div>}
     </div>
@@ -117,7 +119,7 @@ const newVer = (): VerForm => ({ key: Math.random().toString(36).slice(2), id: n
 /** Add or edit a tool. The form is saved first, then the icon and the setup files are uploaded one by one. */
 function ToolForm({ tool, onClose, onSaved }: { tool: Tool | null; onClose: () => void; onSaved: (id: string) => void }) {
   const toast = useToast(); const [busy, setBusy] = useState(false); const iconRef = useRef<HTMLInputElement>(null);
-  const [f, setF] = useState({ discipline: tool?.discipline ?? '', server_path: tool?.server_path ?? '', name: tool?.name ?? '', software_versions: tool?.software_versions ?? '', brief: tool?.brief ?? '', tutorial: tool?.tutorial ?? '', tutorial_url: tool?.tutorial_url ?? '' });
+  const [f, setF] = useState({ discipline: tool?.discipline ?? '', server_path: tool?.server_path ?? '', name: tool?.name ?? '', software_versions: tool?.software_versions ?? '', brief: tool?.brief ?? '', tutorial: tool?.tutorial ?? '', tutorial_url: tool?.tutorial_url ?? '', guide_url: tool?.guide_url ?? '' });
   const [sw, setSw] = useState<string[]>(tool?.software ?? []);
   const guideRef = useRef<HTMLInputElement>(null); const [guide, setGuide] = useState<File | null>(null); const [dropGuide, setDropGuide] = useState(false);
   const [icon, setIcon] = useState<{ blob: Blob; name: string; url: string } | null>(null); const [dropIcon, setDropIcon] = useState(false);
@@ -175,6 +177,7 @@ function ToolForm({ tool, onClose, onSaved }: { tool: Tool | null; onClose: () =
             : tool?.guide_id && !dropGuide ? <p className="flex items-center gap-2 text-sm"><FileUp size={14} className="text-emerald-600" /><span className="min-w-0 truncate">{tool.guide_name} ({fileSizeText(tool.guide_size)})</span><button type="button" className="btn-ghost btn-sm" onClick={() => guideRef.current?.click()}>Replace</button><button type="button" className="btn-ghost btn-sm text-red-600" onClick={() => setDropGuide(true)}>Remove</button></p>
             : <button type="button" className="btn-secondary btn-sm" onClick={() => guideRef.current?.click()}><FileUp size={14} />Choose PDF</button>}
           {dropGuide && !guide && <p className="mt-1 text-xs text-amber-700">The user guide is removed when you save.</p>}</div>
+        <Field label="Or a link to the user guide PDF" hint="For a bigger file: SharePoint, the server or a web address. Anyone who opens it needs access to that location."><input className="input" dir="ltr" placeholder="https://" value={f.guide_url} onChange={(e) => set('guide_url', e.target.value)} maxLength={1000} /></Field>
         <Field label="Path of Tutorial Video on ECG Server" hint="Where the tutorial video is kept on the server, for example \\server\folder\tool."><input className="input" dir="ltr" value={f.server_path} onChange={(e) => set('server_path', e.target.value)} maxLength={500} /></Field>
       <div>
         <div className="flex items-center justify-between"><p className="label">Versions and setup files</p><button type="button" className="btn-secondary btn-sm" onClick={() => setVs((a) => [newVer(), ...a])}><Plus size={14} />Add version</button></div>

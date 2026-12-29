@@ -11,7 +11,7 @@ export const toolFileExt = (name: string) => (String(name ?? '').match(/\.([A-Za
 export const toolFileOk = (name: string) => (TOOL_FILE_EXTS as readonly string[]).includes(toolFileExt(name));
 
 export interface ToolVersionIn { id?: string | null; version: string; released: string | null; notes: string | null; file_url: string | null; keep_file: boolean }
-export interface ToolIn { name: string; discipline: string; server_path: string | null; software: string[]; software_versions: string | null; brief: string | null; tutorial: string | null; tutorial_url: string | null; versions: ToolVersionIn[] }
+export interface ToolIn { name: string; discipline: string; server_path: string | null; software: string[]; software_versions: string | null; brief: string | null; tutorial: string | null; tutorial_url: string | null; guide_url: string | null; versions: ToolVersionIn[] }
 const str = (v: unknown, max: number) => { const s = String(v ?? '').replace(/\r\n/g, '\n').trim(); return s.length > max ? null : s; };
 import { videoLink } from './video.ts';
 const link = (v: unknown): string | null | undefined => { const s = videoLink(v); if (!s) return null; if (s.length > 1000 || !/^https?:\/\//i.test(s)) return undefined; try { new URL(s); return s; } catch { return undefined; } };
@@ -28,6 +28,7 @@ export function cleanTool(b: any): { ok: boolean; tool?: ToolIn; error?: string 
   const sv = str(b?.software_versions, 120), brief = str(b?.brief, 2000), tut = str(b?.tutorial, 8000);
   if (sv === null) return { ok: false, error: 'The software versions text is too long' }; if (brief === null) return { ok: false, error: 'The brief is too long (2000 characters at most)' }; if (tut === null) return { ok: false, error: 'The tutorial text is too long (8000 characters at most)' };
   const tu = link(b?.tutorial_url); if (tu === undefined) return { ok: false, error: 'The tutorial link must start with http:// or https://' };
+  const gu = link(b?.guide_url); if (gu === undefined) return { ok: false, error: 'The user guide link must start with http:// or https://' };
   const raw = Array.isArray(b?.versions) ? b.versions : []; if (raw.length > 50) return { ok: false, error: 'At most 50 versions per tool' };
   const versions: ToolVersionIn[] = []; const seen = new Set<string>();
   for (const [i, v] of raw.entries()) {
@@ -39,7 +40,7 @@ export function cleanTool(b: any): { ok: boolean; tool?: ToolIn; error?: string 
     const id = v?.id ? String(v.id) : null; if (id && !UUID.test(id)) return { ok: false, error: 'Invalid version' };
     versions.push({ id, version: ver, released: rel || null, notes: notes || null, file_url: fu, keep_file: v?.keep_file !== false });
   }
-  return { ok: true, tool: { name, discipline, server_path: server_path || null, software, software_versions: sv || null, brief: brief || null, tutorial: tut || null, tutorial_url: tu, versions } };
+  return { ok: true, tool: { name, discipline, server_path: server_path || null, software, software_versions: sv || null, brief: brief || null, tutorial: tut || null, tutorial_url: tu, guide_url: gu, versions } };
 }
 
 /** Natural version order: 1.10 is newer than 1.9; a leading "v" is ignored; text parts sort after numbers. */
