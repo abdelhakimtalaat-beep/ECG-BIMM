@@ -4,7 +4,7 @@ import { api, fmtDateTime } from '@/lib/client';
 import { GUEST_TABS, NAV_TREE, isGroup } from '@/lib/tabs';
 import { Badge, Spinner, useToast } from './ui';
 
-interface Guest { id: string; email: string; full_name: string | null; active: boolean; last_login_at: string | null }
+interface Guest { id: string; email: string; full_name: string | null; active: boolean; last_login_at: string | null; created_at?: string | null; business_unit?: string | null; department?: string | null }
 interface Resp { cfg: { enabled: boolean; tabs: string[]; domains: string[]; downloads: boolean; model?: boolean }; guests: Guest[] }
 /* Built from the portal menu: a tab added to the menu appears here automatically (its group too). */
 const OK = new Set(GUEST_TABS.map((t) => t.href));
@@ -27,7 +27,7 @@ export function GuestAccessAdmin() {
   const resetTrust = async () => { if (!window.confirm('Everybody will need a new one-time code the next time they sign in. Continue?')) return; try { apply(await api<Resp>('/api/guest-access', { method: 'PUT', body: { reset_trust: true } })); toast('Done. A new code is now required from everyone.'); } catch (e: any) { toast(e.message, 'err'); } };
   const block = async (g: Guest) => { try { apply(await api<Resp>('/api/guest-access', { method: 'PUT', body: { set_active: { id: g.id, active: !g.active } } })); } catch (e: any) { toast(e.message, 'err'); } };
   return (
-    <div className="max-w-3xl space-y-4">
+    <div className="max-w-5xl space-y-4">
       <div className="card space-y-4 p-4">
         <div><h2 className="font-semibold text-brand-900">General access (read only)</h2>
           <p className="mt-1 text-sm text-slate-600">Anyone who opens the portal link can ask for a one-time password (OTP) at their e-mail address, enter it, and view the tabs you tick below. They cannot change anything and cannot see the other tabs (the only exception is BIM Ticket, if you tick it: they can send tickets and follow their own). After the first code, that browser is remembered for 90 days, so signing out and in again needs no new code.</p></div>
@@ -51,8 +51,8 @@ export function GuestAccessAdmin() {
       </div>
       <div className="card overflow-x-auto p-4">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold text-brand-900">People who signed in with a code ({d.guests.length})</h3><button className="btn-secondary btn-sm" onClick={resetTrust} title="Cancels the remembered browsers: everyone must ask for a code again">Require a new code from everyone</button></div>
-        {!d.guests.length ? <p className="text-sm text-slate-500">Nobody yet.</p> : <table className="w-full text-sm"><thead><tr className="border-b border-slate-200 text-left text-xs uppercase text-slate-500"><th className="p-2">E-mail</th><th className="p-2">Last sign-in</th><th className="p-2" /></tr></thead>
-          <tbody>{d.guests.map((g) => <tr key={g.id} className="border-b border-slate-100"><td className="p-2">{g.email} {!g.active && <Badge tone="red">Blocked</Badge>}</td><td className="p-2 text-slate-600">{g.last_login_at ? fmtDateTime(new Date(g.last_login_at)) : '—'}</td><td className="p-2 text-right"><button className="btn-secondary btn-sm" onClick={() => block(g)}>{g.active ? 'Block' : 'Unblock'}</button></td></tr>)}</tbody></table>}
+        {!d.guests.length ? <p className="text-sm text-slate-500">Nobody yet.</p> : <table className="w-full text-sm"><thead><tr className="border-b border-slate-200 text-left text-xs uppercase text-slate-500"><th className="p-2">Name / e-mail</th><th className="p-2">Business unit</th><th className="p-2">Department</th><th className="p-2">First sign-in</th><th className="p-2">Last sign-in</th><th className="p-2" /></tr></thead>
+          <tbody>{d.guests.map((g) => <tr key={g.id} className="border-b border-slate-100"><td className="p-2">{g.full_name && <div className="font-medium text-slate-800">{g.full_name}</div>}<span className={g.full_name ? 'text-xs text-slate-500' : ''}>{g.email}</span> {!g.active && <Badge tone="red">Blocked</Badge>}</td><td className="p-2 text-slate-600">{g.business_unit || '—'}</td><td className="p-2 text-slate-600">{g.department || '—'}</td><td className="p-2 whitespace-nowrap text-slate-600">{g.created_at ? fmtDateTime(new Date(g.created_at)) : '—'}</td><td className="p-2 whitespace-nowrap text-slate-600">{g.last_login_at ? fmtDateTime(new Date(g.last_login_at)) : '—'}</td><td className="p-2 text-right"><button className="btn-secondary btn-sm" onClick={() => block(g)}>{g.active ? 'Block' : 'Unblock'}</button></td></tr>)}</tbody></table>}
       </div>
     </div>);
 }

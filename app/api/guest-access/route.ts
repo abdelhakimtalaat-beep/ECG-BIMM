@@ -7,7 +7,9 @@ import { parseDomains } from '@/lib/guest';
 import { GUEST_TABS } from '@/lib/tabs';
 
 export const dynamic = 'force-dynamic';
-const guests = () => q('select id,email,full_name,active,last_login_at,created_at from users where is_guest order by last_login_at desc nulls last, email limit 500');
+/* Who they are: the name and the Business unit / Department they entered in their profile (only these, never the phone or serial number). */
+const guests = () => q(`select u.id,u.email,u.full_name,u.active,u.last_login_at,u.created_at,p.business_unit,p.department from users u left join user_profiles p on p.user_id=u.id where u.is_guest order by u.last_login_at desc nulls last, u.email limit 500`)
+  .catch(() => q('select id,email,full_name,active,last_login_at,created_at from users where is_guest order by last_login_at desc nulls last, email limit 500'));
 /** Administrator: general-access settings (on/off, e-mail domains, tabs) and the list of guests. */
 export async function GET() { return handle(async () => { await requireUser(['admin']); return ok({ cfg: await getGuestCfg(), guests: await guests() }); }); }
 const body = z.object({
