@@ -3,6 +3,7 @@ import { ApiError, requireUser } from '@/lib/auth';
 import { one } from '@/lib/db';
 import { getReviewerIds } from '@/lib/ticketAccess';
 import { z } from 'zod';
+import { logDownload } from '@/lib/toolDownloadsServer';
 export async function GET(_: Request, ctx: { params: Promise<{ id: string }> }) {
   return handle(async () => {
     const me = await requireUser();
@@ -20,10 +21,14 @@ export async function GET(_: Request, ctx: { params: Promise<{ id: string }> }) 
     if (me.is_guest && a.kind === 'tool_icon' && !(await one('select 1 from bim_tools where icon_id=$1 and general_access', [id]))) throw new ApiError(403, 'This tool is not available for general access');
     if (me.is_guest && a.kind === 'tool_file' && !(await one('select 1 from bim_tool_versions v join bim_tools t on t.id=v.tool_id where v.file_id=$1 and t.general_access', [id]))) throw new ApiError(403, 'This tool is not available for general access');
     if (me.is_guest && a.kind === 'tool_guide' && !(await one('select 1 from bim_tools where guide_id=$1 and general_access', [id]))) throw new ApiError(403, 'This tool is not available for general access');
+    if (a.kind === 'tool_file' || a.kind === 'tool_guide') {   /* the download history (the page of the file never fails because of it) */
+      const d = a.kind === 'tool_file' ? await one<any>('select t.id, t.name, v.version from bim_tool_versions v join bim_tools t on t.id=v.tool_id where v.file_id=$1', [id]) : await one<any>('select id, name, null::text as version from bim_tools where guide_id=$1', [id]);
+      if (d) await logDownload(me, { toolId: d.id, toolName: d.name, version: d.version, what: a.kind === 'tool_file' ? 'setup' : 'guide' });
+    }
     const isImage = String(a.mime).startsWith('image/');
     if (me.is_guest && !me.guest_downloads && !isImage && a.kind !== 'tool_file' && a.kind !== 'tool_guide') throw new ApiError(403, 'Downloading files is turned off for general access');   /* pictures still show on the page; PDFs and other files are not handed out */
     const safe = String(a.filename || 'file').replace(/[^\w.\- ]+/g, '_');
     const disposition = isImage ? 'inline' : `attachment; filename="${safe}"; filename*=UTF-8''${encodeURIComponent(String(a.filename || 'file'))}`;
-    return new Response(new Uint8Array(a.data), { headers: { 'Content-Type': a.mime, 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': disposition } });
+    return new Response(new Uint8Array(a.data), { headers: { 'Content-Type': a.mime, 'Cache-Control': a.kind === 'tool_file' || a.kind === 'tool_guide' ? 'private, no-store' : 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': disposition } });
   });
 }

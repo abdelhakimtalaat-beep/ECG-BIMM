@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ToolFeedback, Stars } from '@/components/ToolFeedback';
+import { ToolDownloads } from '@/components/ToolDownloads';
 import { Copy, Download, ExternalLink, FileUp, ImagePlus, Pencil, Play, Plus, Puzzle, Trash2, X } from 'lucide-react';
 import { useApp } from '@/components/store';
 import { Badge, Confirm, Empty, Field, Modal, PageHeader, SearchBox, Spinner, useToast } from '@/components/ui';
@@ -9,7 +10,7 @@ import { TOOL_DISCIPLINES, TOOL_FILE_EXTS, TOOL_FILE_MAX, TOOL_SOFTWARE, fileSiz
 import { videoSrc } from '@/lib/video';
 
 interface Ver { id: string; version: string; released: string | null; notes: string | null; file_id: string | null; file_name: string | null; file_size: number | null; file_url: string | null }
-interface Tool { id: string; name: string; icon_id: string | null; discipline?: string; server_path?: string | null; guide_id?: string | null; guide_url?: string | null; rating_avg?: number | null; rating_n?: number; guide_name?: string | null; guide_size?: number | null; software: string[]; software_versions: string | null; brief: string | null; tutorial: string | null; tutorial_url: string | null; general_access?: boolean; versions: Ver[] }
+interface Tool { id: string; name: string; icon_id: string | null; discipline?: string; server_path?: string | null; guide_id?: string | null; guide_url?: string | null; rating_avg?: number | null; rating_n?: number; downloads_n?: number; guide_name?: string | null; guide_size?: number | null; software: string[]; software_versions: string | null; brief: string | null; tutorial: string | null; tutorial_url: string | null; general_access?: boolean; versions: Ver[] }
 
 /** The icon is shrunk to 256 px and kept as PNG (a transparent background stays transparent). */
 async function iconBlob(file: File): Promise<Blob> {
@@ -26,9 +27,9 @@ function Icon({ t, size = 'h-14 w-14' }: { t: { name: string; icon_id: string | 
 export default function BimToolsPage() {
   const { me } = useApp(); const toast = useToast(); const canEdit = me.role === 'admin' || me.role === 'bim_manager';
   const noDownload = false;   /* general access only sees the tools the Administrator ticked, and may download those (the server enforces it) */
-  const [tools, setTools] = useState<Tool[] | null>(null); const [term, setTerm] = useState(''); const [sw, setSw] = useState(''); const [disc, setDisc] = useState('');
+  const [tools, setTools] = useState<Tool[] | null>(null); const [seeDl, setSeeDl] = useState(false); const [term, setTerm] = useState(''); const [sw, setSw] = useState(''); const [disc, setDisc] = useState('');
   const [open, setOpen] = useState<string | null>(null); const [edit, setEdit] = useState<Tool | 'new' | null>(null); const [del, setDel] = useState<Tool | null>(null);
-  const load = useCallback(async () => { try { setTools((await api<{ tools: Tool[] }>('/api/bim-tools')).tools); } catch (e: any) { toast(e.message, 'err'); setTools([]); } }, [toast]);
+  const load = useCallback(async () => { try { const r = await api<{ tools: Tool[]; downloads?: boolean }>('/api/bim-tools'); setTools(r.tools); setSeeDl(r.downloads === true); } catch (e: any) { toast(e.message, 'err'); setTools([]); } }, [toast]);
   useEffect(() => { load(); }, [load]);
   const toggleGeneral = async (t: Tool) => { try { await api(`/api/bim-tools/${t.id}`, { method: 'PATCH', body: { general_access: !t.general_access } }); toast(t.general_access ? `${t.name}: removed from general access` : `${t.name}: available for general access`); await load(); } catch (e: any) { toast(e.message, 'err'); } };
   const shown = useMemo(() => (tools ?? []).filter((t) => (!sw || t.software.includes(sw)) && (!disc || (t.discipline ?? 'General') === disc) && (!term.trim() || `${t.name} ${t.brief ?? ''} ${t.software.join(' ')} ${t.discipline ?? ''}`.toLowerCase().includes(term.trim().toLowerCase()))), [tools, term, sw, disc]);
@@ -58,12 +59,12 @@ export default function BimToolsPage() {
           {me.role === 'admin' && <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-slate-600" title="Tick to make this tool visible, with its files, to general access accounts"><input type="checkbox" className="h-4 w-4 accent-emerald-600" checked={!!t.general_access} onChange={() => toggleGeneral(t)} />Available for general access</label>}
           <div className="mt-3 flex flex-wrap gap-2">
             <button className="btn-primary btn-sm" onClick={() => setOpen(t.id)}>Open</button>
-            {last && !noDownload && (last.file_id || last.file_url) && <DownloadLink v={last} className="btn-secondary btn-sm" label="Download" />}
+            {last && !noDownload && (last.file_id || last.file_url) && <DownloadLink v={last} toolId={t.id} className="btn-secondary btn-sm" label="Download" />}
           </div>
         </article>; })}
       </div>
     </>}
-    {detail && <ToolWindow t={detail} canEdit={canEdit} noDownload={noDownload} onClose={() => setOpen(null)} onEdit={() => { setEdit(detail); setOpen(null); }} onDelete={() => { setDel(detail); setOpen(null); }} />}
+    {detail && <ToolWindow t={detail} canEdit={canEdit} seeDl={seeDl} noDownload={noDownload} onClose={() => setOpen(null)} onEdit={() => { setEdit(detail); setOpen(null); }} onDelete={() => { setDel(detail); setOpen(null); }} />}
     {edit && <ToolForm tool={edit === 'new' ? null : edit} onClose={() => setEdit(null)} onSaved={async (id) => { setEdit(null); await load(); setOpen(id); }} />}
     <Confirm open={!!del} danger title="Delete BIM tool" confirmLabel="Delete" onClose={() => setDel(null)}
       message={<>Delete <b>{del?.name}</b> with its {del?.versions.length ?? 0} version(s), icon and uploaded setup files? This cannot be undone.</>}
@@ -71,24 +72,27 @@ export default function BimToolsPage() {
   </div>;
 }
 
-function DownloadLink({ v, className, label }: { v: Ver; className: string; label?: string }) {
+/** Reports the click on a link (SharePoint, server): those files are not stored in the portal. Fire and forget, the link opens at once. */
+const reportLink = (toolId: string, what: 'setup_link' | 'guide_link', version_id?: string) => { try { fetch(`/api/bim-tools/${toolId}/downloads`, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ what, version_id }) }).catch(() => {}); } catch { /* the link still opens */ } };
+function DownloadLink({ v, toolId, className, label }: { v: Ver; toolId: string; className: string; label?: string }) {
   if (v.file_id) return <a className={className} href={`/api/files/${v.file_id}`} download><Download size={14} />{label ?? 'Download'}{!label && v.file_size ? ` (${fileSizeText(v.file_size)})` : ''}</a>;
-  if (v.file_url) return <a className={className} href={v.file_url} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} />{label ? 'Download' : 'Open download link'}</a>;
+  if (v.file_url) return <a className={className} href={v.file_url} target="_blank" rel="noopener noreferrer" onClick={() => reportLink(toolId, 'setup_link', v.id)}><ExternalLink size={14} />{label ? 'Download' : 'Open download link'}</a>;
   return null;
 }
 
 /** One tool in its own window: overview, versions with setup files, and the tutorial. */
-function ToolWindow({ t, canEdit, noDownload, onClose, onEdit, onDelete }: { t: Tool; canEdit: boolean; noDownload: boolean; onClose: () => void; onEdit: () => void; onDelete: () => void }) {
-  const toast = useToast(); const [tab, setTab] = useState<'overview' | 'versions' | 'tutorial' | 'feedback'>('overview'); const vs = useMemo<Ver[]>(() => newestFirst<Ver>(t.versions), [t.versions]); const last = vs[0] ?? null; const src = videoSrc(t.tutorial_url);
-  const tabs: [typeof tab, string][] = [['overview', 'Overview'], ['versions', `Versions (${vs.length})`], ['tutorial', 'Help'], ['feedback', 'Feedback']];
+function ToolWindow({ t, canEdit, seeDl, noDownload, onClose, onEdit, onDelete }: { t: Tool; canEdit: boolean; seeDl: boolean; noDownload: boolean; onClose: () => void; onEdit: () => void; onDelete: () => void }) {
+  const toast = useToast(); const [tab, setTab] = useState<'overview' | 'versions' | 'tutorial' | 'feedback' | 'downloads'>('overview'); const vs = useMemo<Ver[]>(() => newestFirst<Ver>(t.versions), [t.versions]); const last = vs[0] ?? null; const src = videoSrc(t.tutorial_url);
+  const tabs: [typeof tab, string][] = [['overview', 'Overview'], ['versions', `Versions (${vs.length})`], ['tutorial', 'Help'], ['feedback', 'Feedback'], ...(seeDl ? [['downloads', `Downloads (${t.downloads_n ?? 0})`] as [typeof tab, string]] : [])];
   return <Modal open wide onClose={onClose} title={t.name} footer={<>{canEdit && <><button className="btn-ghost btn-sm mr-auto text-red-600" onClick={onDelete}><Trash2 size={14} />Delete</button><button className="btn-secondary" onClick={onEdit}><Pencil size={14} />Edit</button></>}<button className="btn-primary" onClick={onClose}>Close</button></>}>
     <div className="space-y-4">
       <div className="flex items-center gap-4"><Icon t={t} size="h-20 w-20" />
         <div className="min-w-0"><div className="flex flex-wrap gap-1">{t.software.map((s) => <Badge key={s} tone="blue">{s}</Badge>)}</div>
           <p className="mt-1 text-sm text-slate-600">{t.software_versions ? <>Works with: <b>{t.software_versions}</b></> : null}{t.software_versions && last ? ' · ' : ''}{last ? <>Latest version: <b>{last.version}</b>{last.released ? ` (${fmtDate(last.released)})` : ''}</> : 'No version yet'}</p>
-          {last && !noDownload && (last.file_id || last.file_url) && <div className="mt-2"><DownloadLink v={last} className="btn-primary btn-sm" /></div>}</div></div>
+          {last && !noDownload && (last.file_id || last.file_url) && <div className="mt-2"><DownloadLink v={last} toolId={t.id} className="btn-primary btn-sm" /></div>}</div></div>
       <div className="flex gap-1 border-b border-slate-200" role="tablist">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`-mb-px border-b-2 px-4 py-2 text-sm font-semibold ${tab === k ? 'border-brand-600 text-brand-800' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>{l}</button>)}</div>
       {tab === 'feedback' && <ToolFeedback toolId={t.id} />}
+      {tab === 'downloads' && seeDl && <ToolDownloads toolId={t.id} toolName={t.name} />}
       {tab === 'overview' && <div className="space-y-3">
         <p className="whitespace-pre-wrap text-sm text-slate-700">{t.brief || 'No description has been added yet.'}</p>
         <dl className="grid gap-2 text-sm sm:grid-cols-[10rem_1fr]">
@@ -98,7 +102,7 @@ function ToolWindow({ t, canEdit, noDownload, onClose, onEdit, onDelete }: { t: 
       {tab === 'versions' && (vs.length ? <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">{vs.map((v, i) => <li key={v.id} className="flex flex-wrap items-start gap-3 px-3 py-2.5 text-sm">
         <div className="min-w-0 flex-1"><p className="font-semibold text-slate-800">{v.version} {i === 0 && <Badge tone="green">Latest</Badge>}</p>
           <p className="text-xs text-slate-500">{v.released ? fmtDate(v.released) : 'No date'}{v.file_name ? ` · ${v.file_name}` : ''}</p>{v.notes && <p className="mt-1 whitespace-pre-wrap text-slate-600">{v.notes}</p>}</div>
-        {!noDownload && <DownloadLink v={v} className="btn-secondary btn-sm shrink-0" />}
+        {!noDownload && <DownloadLink v={v} toolId={t.id} className="btn-secondary btn-sm shrink-0" />}
         {!v.file_id && !v.file_url && <span className="text-xs text-slate-400">No setup file</span>}
       </li>)}</ul> : <p className="text-sm text-slate-500">No version has been added yet.</p>)}
       {noDownload && tab === 'versions' && <p className="text-xs text-slate-500">Downloading is turned off for general access.</p>}
@@ -108,7 +112,7 @@ function ToolWindow({ t, canEdit, noDownload, onClose, onEdit, onDelete }: { t: 
         {t.tutorial ? <p className="whitespace-pre-wrap text-sm text-slate-700">{t.tutorial}</p> : !t.tutorial_url && !t.guide_id && !t.guide_url && !t.server_path && <p className="text-sm text-slate-500">No help has been added for this tool yet.</p>}
         {(t.guide_id || t.guide_url) && <div className="space-y-1"><p className="text-sm font-semibold text-slate-600">User guide</p><div className="flex flex-wrap gap-2">
           {t.guide_id && <a className="btn-secondary btn-sm inline-flex" href={`/api/files/${t.guide_id}`} download><Download size={14} />{t.guide_name || 'User guide.pdf'}{t.guide_size ? ` (${fileSizeText(t.guide_size)})` : ''}</a>}
-          {t.guide_url && <a className="btn-secondary btn-sm inline-flex" href={t.guide_url} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} />{t.guide_id ? 'Open the user guide link' : 'Open the user guide (PDF)'}</a>}</div></div>}
+          {t.guide_url && <a className="btn-secondary btn-sm inline-flex" href={t.guide_url} target="_blank" rel="noopener noreferrer" onClick={() => reportLink(t.id, 'guide_link')}><ExternalLink size={14} />{t.guide_id ? 'Open the user guide link' : 'Open the user guide (PDF)'}</a>}</div></div>}
         {t.server_path && <div className="space-y-1"><p className="text-sm font-semibold text-slate-600">Path of Tutorial Video on ECG Server</p><div className="flex min-w-0 items-start gap-2"><code dir="ltr" className="min-w-0 flex-1 break-all rounded bg-slate-100 px-2 py-1 text-xs text-slate-800">{t.server_path}</code><button type="button" className="btn-ghost btn-sm shrink-0" title="Copy the path" onClick={() => { navigator.clipboard?.writeText(t.server_path!).then(() => toast('Path copied'), () => toast('Could not copy. Select the path and copy it.', 'err')); }}><Copy size={14} />Copy</button></div></div>}
       </div>}
     </div>
