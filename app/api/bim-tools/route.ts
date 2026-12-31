@@ -14,7 +14,7 @@ export async function GET() {
       .catch(() => q<any>(`select ${cols} from bim_tools ${me.is_guest ? 'where general_access' : ''} order by lower(name)`));   /* the old list when migration 085 (feedback) was not run yet */   /* general-access accounts see only the tools the Administrator ticked */
     const versions = (await q<any>('select id,tool_id,version,released::text as released,notes,file_id,file_name,file_size,file_url from bim_tool_versions order by tool_id,position')).filter((v) => tools.some((t) => t.id === v.tool_id));
     const seeDl = await canSeeDownloads(me);
-    return ok({ downloads: seeDl, tools: tools.map((t) => ({ ...t, downloads_n: seeDl ? (t.downloads_n ?? 0) : undefined, versions: versions.filter((v) => v.tool_id === t.id).map(({ tool_id, ...v }) => v) })) });
+    return ok({ downloads: seeDl, dashboard: seeDl || me.is_guest === true, tools: tools.map((t) => ({ ...t, downloads_n: seeDl ? (t.downloads_n ?? 0) : undefined, versions: versions.filter((v) => v.tool_id === t.id).map(({ tool_id, ...v }) => v) })) });
   });
 }
 /** Administrator or BIM Manager adds a tool. Returns the ids of its versions (in the order sent) so the browser can upload the setup files. */

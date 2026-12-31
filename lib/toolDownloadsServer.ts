@@ -7,6 +7,8 @@ export async function canSeeDownloads(me: { id: string; email: string; role: str
   if (me.is_guest) return false; if (me.role === 'admin' || me.role === 'bim_manager') return true;
   return !!(await one(`select 1 from employees e where e.active and (e.id = (select employee_id from users where id=$1) or lower(e.email)=lower($2)) limit 1`, [me.id, me.email]).catch(() => null));
 }
+/** The dashboard (counts only, no names) is for the same people as the history plus general access. */
+export async function canSeeDashboard(me: { id: string; email: string; role: string; is_guest?: boolean }): Promise<boolean> { return me.is_guest === true || canSeeDownloads(me); }
 /** Writes one line of the history. Never throws: a log problem must not stop the download. */
 export async function logDownload(me: { id: string; email: string; full_name?: string | null; is_guest?: boolean }, o: { toolId: string; toolName: string; version?: string | null; what: DlWhat }) {
   try {

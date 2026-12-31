@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useProfile } from '@/components/profile';
 import { ToolFeedback, Stars } from '@/components/ToolFeedback';
 import { ToolDownloads } from '@/components/ToolDownloads';
+import { ToolsDashboard } from '@/components/ToolsDashboard';
 import { Copy, Download, ExternalLink, FileUp, ImagePlus, Pencil, Play, Plus, Puzzle, Trash2, X } from 'lucide-react';
 import { useApp } from '@/components/store';
 import { Badge, Confirm, Empty, Field, Modal, PageHeader, SearchBox, Spinner, useToast } from '@/components/ui';
@@ -28,9 +29,9 @@ function Icon({ t, size = 'h-14 w-14' }: { t: { name: string; icon_id: string | 
 export default function BimToolsPage() {
   const { me } = useApp(); const toast = useToast(); const canEdit = me.role === 'admin' || me.role === 'bim_manager';
   const noDownload = false;   /* general access only sees the tools the Administrator ticked, and may download those (the server enforces it) */
-  const [tools, setTools] = useState<Tool[] | null>(null); const [seeDl, setSeeDl] = useState(false); const [term, setTerm] = useState(''); const [sw, setSw] = useState(''); const [disc, setDisc] = useState('');
+  const [tools, setTools] = useState<Tool[] | null>(null); const [seeDl, setSeeDl] = useState(false); const [dash, setDash] = useState(false); const [view, setView] = useState<'tools' | 'dashboard'>('tools'); const [term, setTerm] = useState(''); const [sw, setSw] = useState(''); const [disc, setDisc] = useState('');
   const [open, setOpen] = useState<string | null>(null); const [edit, setEdit] = useState<Tool | 'new' | null>(null); const [del, setDel] = useState<Tool | null>(null);
-  const load = useCallback(async () => { try { const r = await api<{ tools: Tool[]; downloads?: boolean }>('/api/bim-tools'); setTools(r.tools); setSeeDl(r.downloads === true); } catch (e: any) { toast(e.message, 'err'); setTools([]); } }, [toast]);
+  const load = useCallback(async () => { try { const r = await api<{ tools: Tool[]; downloads?: boolean; dashboard?: boolean }>('/api/bim-tools'); setTools(r.tools); setSeeDl(r.downloads === true); setDash(r.dashboard === true); } catch (e: any) { toast(e.message, 'err'); setTools([]); } }, [toast]);
   useEffect(() => { load(); }, [load]);
   const toggleGeneral = async (t: Tool) => { try { await api(`/api/bim-tools/${t.id}`, { method: 'PATCH', body: { general_access: !t.general_access } }); toast(t.general_access ? `${t.name}: removed from general access` : `${t.name}: available for general access`); await load(); } catch (e: any) { toast(e.message, 'err'); } };
   const shown = useMemo(() => (tools ?? []).filter((t) => (!sw || t.software.includes(sw)) && (!disc || (t.discipline ?? 'General') === disc) && (!term.trim() || `${t.name} ${t.brief ?? ''} ${t.software.join(' ')} ${t.discipline ?? ''}`.toLowerCase().includes(term.trim().toLowerCase()))), [tools, term, sw, disc]);
@@ -39,7 +40,8 @@ export default function BimToolsPage() {
 
   return <div className="space-y-4">
     <PageHeader title="BIM Tools" subtitle="The add-ins and tools of the BIM department: what they do, how to use them, and where to download them" actions={canEdit ? <button className="btn-primary btn-sm" onClick={() => setEdit('new')}><Plus size={14} />New BIM Tool</button> : undefined} />
-    {tools === null ? <Spinner /> : <>
+    {dash && <div role="tablist" className="flex gap-1 border-b border-slate-200">{([['tools', 'Tools'], ['dashboard', 'Dashboard']] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={view === k} onClick={() => setView(k)} className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium ${view === k ? 'border-brand-600 text-brand-800' : 'border-transparent text-slate-500 hover:text-slate-700'}`}>{l}</button>)}</div>}
+    {view === 'dashboard' && dash ? <ToolsDashboard /> : tools === null ? <Spinner /> : <>
       {tools.length > 0 && <div className="flex flex-wrap items-center gap-2">
         <div className="w-64 max-w-full"><SearchBox value={term} onChange={setTerm} placeholder="Search tools" /></div>
         <select className="input w-44" aria-label="Software" value={sw} onChange={(e) => setSw(e.target.value)}><option value="">All software</option>{used.map((s) => <option key={s} value={s}>{s}</option>)}</select>
