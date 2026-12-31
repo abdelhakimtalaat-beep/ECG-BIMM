@@ -6,7 +6,7 @@ import { later } from '@/lib/notify';
 import { sendMail } from '@/lib/mailer';
 import { portalLink } from '@/lib/links';
 import { requireProfile } from '@/lib/profileServer';
-import { FB_LABEL, canAnswerFb, canAssignFb, cleanFeedback, fbMail, firstStatus, isFbStaff, rating, statusesFor, type FbKind } from '@/lib/toolFeedback';
+import { FB_LABEL, canAnswerFb, canAssignFb, cleanFeedback, fbMail, fbNewRecipients, fbUpdateRecipients, firstStatus, isFbStaff, rating, statusesFor, type FbKind } from '@/lib/toolFeedback';
 
 export const dynamic = 'force-dynamic';
 const uuid = z.string().uuid();
@@ -27,7 +27,7 @@ export async function GET(_: Request, ctx: { params: Promise<{ id: string }> }) 
     return ok({ summary: rating(reviews.map((r: any) => r.stars)), reviews, messages, staff, admin, people });
   });
 }
-const staffEmails = () => q<{ email: string }>(`select email from users where role in ('admin','bim_manager') and active and not coalesce(is_guest,false) and email is not null`);
+const staffEmails = () => q<{ email: string }>(`select email from users where role='admin' and active and not coalesce(is_guest,false) and email is not null`);
 /** Send a review (one per person and tool: sending again replaces it), a question or an update request. A general-access user must have completed his profile first, like for a ticket. */
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   return handle(async () => {
@@ -42,7 +42,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     }
     await q(`insert into bim_tool_feedback(tool_id,kind,body,status,author_id,author_name,author_email) values($1,$2,$3,$4,$5,$6,$7)`, [id, f.kind, f.body, firstStatus(f.kind), me.id, name, me.email]);
     const link = portalLink('/bim-tools'); const kind = f.kind as FbKind;
-    const mail = later(async () => { for (const a of await staffEmails()) await sendMail({ to: a.email, subject: `[BIM Tools] ${FB_LABEL[kind]}: ${tool.name}`, text: [`${name} (${me.email}) sent a ${FB_LABEL[kind].toLowerCase()} about the tool "${tool.name}":`, '', f.body!, '', 'Assign it to an engineer and answer it from the Feedback tab of the tool in the portal.', ...(link ? ['', link] : [])].join('\n') }); });
+    const mail = later(async () => { for (const to of fbNewRecipients((await staffEmails()).map((a) => a.email))) await sendMail({ to, subject: `[BIM Tools] ${FB_LABEL[kind]}: ${tool.name}`, text: [`${name} (${me.email}) sent a ${FB_LABEL[kind].toLowerCase()} about the tool "${tool.name}":`, '', f.body!, '', 'Assign it to an engineer and answer it from the Feedback tab of the tool in the portal.', ...(link ? ['', link] : [])].join('\n') }); });
     return ok({ saved: kind, mail });
   });
 }
@@ -71,8 +71,9 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       const status = b.status ?? (reply && row.kind === 'help' ? 'Answered' : row.status); const changed = status !== row.status;
       if (reply || changed) {
         await q(`update bim_tool_feedback set reply=coalesce($2,reply), replied_by=case when $2 is not null then $3 else replied_by end, replied_at=case when $2 is not null then now() else replied_at end, status=$4, updated_at=now() where id=$1`, [b.id, reply, who, status]);
-        const m = fbMail({ to: 'requester', kind: row.kind, tool: row.tool_name, name: row.author_name, original: row.body, by: who, reply, status, statusChanged: changed, link });
-        out.mail = later(() => sendMail({ to: row.author_email, subject: m.subject, text: m.text }));
+        /* the answer / status change is announced to the Administrators and the assigned engineer only (not to the sender, not to the other BIM Managers) */
+        const m = fbMail({ to: 'staff', kind: row.kind, tool: row.tool_name, name: '', original: row.body, by: who, reply, status, statusChanged: changed, link, from: `${row.author_name} (${row.author_email})` });
+        out.mail = later(async () => { for (const to of fbUpdateRecipients((await staffEmails()).map((a) => a.email), row.assignee_email, me.email)) await sendMail({ to, subject: m.subject, text: m.text }); });
       }
       out.status = status;
     }

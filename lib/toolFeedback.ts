@@ -24,11 +24,15 @@ export const isFbStaff = (role: string | null | undefined) => role === 'admin' |
 /** Who may answer one question / proposal: the Administrator, the BIM Managers and the engineer it is assigned to. Only the Administrator assigns. */
 export const canAnswerFb = (role: string | null | undefined, userId: string | null, assigneeUserId: string | null) => isFbStaff(role) || (!!userId && userId === assigneeUserId);
 export const canAssignFb = (role: string | null | undefined) => role === 'admin';
+/** Who is e-mailed about a new request (the Administrators only) and about an answer / status change (the Administrators and the assigned engineer, never the person who made the change; no duplicates). */
+export const fbNewRecipients = (admins: string[]) => [...new Set(admins.map((e) => e.trim().toLowerCase()).filter(Boolean))];
+export const fbUpdateRecipients = (admins: string[], assignee: string | null | undefined, actor: string | null | undefined) => fbNewRecipients([...admins, assignee ?? '']).filter((e) => e !== (actor ?? '').trim().toLowerCase());
 /** E-mail texts (plain text). `kind`: what was sent; `by`: who answered / assigned. */
-export function fbMail(o: { to: 'requester' | 'assignee'; kind: 'help' | 'proposal'; tool: string; name: string; original: string; by: string; reply?: string | null; status?: string | null; statusChanged?: boolean; link?: string | null; from?: string }) {
+export function fbMail(o: { to: 'requester' | 'assignee' | 'staff'; kind: 'help' | 'proposal'; tool: string; name: string; original: string; by: string; reply?: string | null; status?: string | null; statusChanged?: boolean; link?: string | null; from?: string }) {
   const what = o.kind === 'help' ? 'question / troubleshooting request' : 'update request';
   const tail = o.link ? ['', `Open the tool in the portal: ${o.link}`] : [];
   if (o.to === 'assignee') return { subject: `[BIM Tools] Assigned to you: ${o.tool}`, text: [`Dear ${o.name},`, '', `${o.by} assigned you ${o.kind === 'proposal' ? 'an' : 'a'} ${what} about the tool "${o.tool}", sent by ${o.from ?? 'a colleague'}:`, '', o.original, '', 'Please open the tool in the portal (Feedback tab) and answer it there. The sender is notified by e-mail.', ...tail, '', 'ECG BIM Management Department'].join('\n') };
+  if (o.to === 'staff') return { subject: o.statusChanged && o.status ? `[BIM Tools] ${o.tool}: ${o.status}` : `[BIM Tools] Answer about ${o.tool}`, text: [`${o.by} ${o.reply ? 'answered' : 'updated'} the ${what} about the tool "${o.tool}", sent by ${o.from ?? 'a colleague'}.`, ...(o.status ? ['', `Status: ${o.status}`] : []), '', 'Request:', o.original, ...(o.reply ? ['', 'Answer:', o.reply] : []), ...tail, '', 'ECG BIM Management Department'].join('\n') };
   const head = o.statusChanged && o.status ? (o.reply ? `The status of your ${what} is now "${o.status}", with an answer from ${o.by}.` : `The status of your ${what} is now "${o.status}" (updated by ${o.by}).`) : `${o.by} answered your ${what}.`;
   return { subject: o.statusChanged && o.status ? `[BIM Tools] ${o.tool}: ${o.status}` : `[BIM Tools] Answer about ${o.tool}`, text: [`Dear ${o.name},`, '', head, '', `Your ${what} about "${o.tool}":`, o.original, ...(o.reply ? ['', 'Answer:', o.reply] : []), ...tail, '', 'ECG BIM Management Department'].join('\n') };
 }
