@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   return handle(async () => {
     const me = await requireTab('/bim-tools');
-    const cols = `id,name,icon_id,discipline,guide_id,guide_url,guide_name,guide_size,${me.is_guest ? 'null::text' : 'server_path'} as server_path,software,software_versions,brief,tutorial,tutorial_url,general_access,created_at,updated_at`; const where = me.is_guest ? 'where t.general_access' : '';
+    const cols = `id,name,icon_id,discipline,guide_id,guide_url,guide_name,guide_size,server_path,software,software_versions,brief,tutorial,tutorial_url,general_access,created_at,updated_at`; const where = me.is_guest ? 'where t.general_access' : '';
     const tools = await q<any>(`select ${cols.split(',').map((c) => (c.includes(' as ') || c.includes('::') ? c : 't.' + c)).join(',')}, (select round(avg(f.stars)::numeric, 1)::float from bim_tool_feedback f where f.tool_id=t.id and f.kind='review') as rating_avg, (select count(*)::int from bim_tool_feedback f where f.tool_id=t.id and f.kind='review') as rating_n, (select count(*)::int from bim_tool_downloads d where d.tool_id=t.id) as downloads_n from bim_tools t ${where} order by lower(t.name)`)
       .catch(() => q<any>(`select ${cols} from bim_tools ${me.is_guest ? 'where general_access' : ''} order by lower(name)`));   /* the old list when migration 085 (feedback) was not run yet */   /* general-access accounts see only the tools the Administrator ticked */
     const versions = (await q<any>('select id,tool_id,version,released::text as released,notes,file_id,file_name,file_size,file_url from bim_tool_versions order by tool_id,position')).filter((v) => tools.some((t) => t.id === v.tool_id));

@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useProfile } from '@/components/profile';
 import { ToolFeedback, Stars } from '@/components/ToolFeedback';
 import { ToolDownloads } from '@/components/ToolDownloads';
 import { Copy, Download, ExternalLink, FileUp, ImagePlus, Pencil, Play, Plus, Puzzle, Trash2, X } from 'lucide-react';
@@ -72,17 +73,18 @@ export default function BimToolsPage() {
   </div>;
 }
 
-/** Reports the click on a link (SharePoint, server): those files are not stored in the portal. Fire and forget, the link opens at once. */
-const reportLink = (toolId: string, what: 'setup_link' | 'guide_link', version_id?: string) => { try { fetch(`/api/bim-tools/${toolId}/downloads`, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ what, version_id }) }).catch(() => {}); } catch { /* the link still opens */ } };
+/** Links of a tool (SharePoint, server) are opened through the portal: it checks the access (and the profile of a general-access user), writes the download history and forwards. */
+const goUrl = (toolId: string, q: string) => `/api/bim-tools/${toolId}/go?${q}`;
 function DownloadLink({ v, toolId, className, label }: { v: Ver; toolId: string; className: string; label?: string }) {
-  if (v.file_id) return <a className={className} href={`/api/files/${v.file_id}`} download><Download size={14} />{label ?? 'Download'}{!label && v.file_size ? ` (${fileSizeText(v.file_size)})` : ''}</a>;
-  if (v.file_url) return <a className={className} href={v.file_url} target="_blank" rel="noopener noreferrer" onClick={() => reportLink(toolId, 'setup_link', v.id)}><ExternalLink size={14} />{label ? 'Download' : 'Open download link'}</a>;
+  const { ask } = useProfile(); const gate = (e: React.MouseEvent) => { if (!ask()) e.preventDefault(); };
+  if (v.file_id) return <a className={className} href={`/api/files/${v.file_id}`} download onClick={gate}><Download size={14} />{label ?? 'Download'}{!label && v.file_size ? ` (${fileSizeText(v.file_size)})` : ''}</a>;
+  if (v.file_url) return <a className={className} href={goUrl(toolId, `v=${v.id}`)} target="_blank" rel="noopener noreferrer" onClick={gate}><ExternalLink size={14} />{label ? 'Download' : 'Open download link'}</a>;
   return null;
 }
 
 /** One tool in its own window: overview, versions with setup files, and the tutorial. */
 function ToolWindow({ t, canEdit, seeDl, noDownload, onClose, onEdit, onDelete }: { t: Tool; canEdit: boolean; seeDl: boolean; noDownload: boolean; onClose: () => void; onEdit: () => void; onDelete: () => void }) {
-  const toast = useToast(); const [tab, setTab] = useState<'overview' | 'versions' | 'tutorial' | 'feedback' | 'downloads'>('overview'); const vs = useMemo<Ver[]>(() => newestFirst<Ver>(t.versions), [t.versions]); const last = vs[0] ?? null; const src = videoSrc(t.tutorial_url);
+  const toast = useToast(); const { ask } = useProfile(); const [tab, setTab] = useState<'overview' | 'versions' | 'tutorial' | 'feedback' | 'downloads'>('overview'); const vs = useMemo<Ver[]>(() => newestFirst<Ver>(t.versions), [t.versions]); const last = vs[0] ?? null; const src = videoSrc(t.tutorial_url);
   const tabs: [typeof tab, string][] = [['overview', 'Overview'], ['versions', `Versions (${vs.length})`], ['tutorial', 'Help'], ['feedback', 'Feedback'], ...(seeDl ? [['downloads', `Downloads (${t.downloads_n ?? 0})`] as [typeof tab, string]] : [])];
   return <Modal open wide onClose={onClose} title={t.name} footer={<>{canEdit && <><button className="btn-ghost btn-sm mr-auto text-red-600" onClick={onDelete}><Trash2 size={14} />Delete</button><button className="btn-secondary" onClick={onEdit}><Pencil size={14} />Edit</button></>}<button className="btn-primary" onClick={onClose}>Close</button></>}>
     <div className="space-y-4">
@@ -111,8 +113,8 @@ function ToolWindow({ t, canEdit, seeDl, noDownload, onClose, onEdit, onDelete }
         {t.tutorial_url && <a className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 underline" href={t.tutorial_url} target="_blank" rel="noopener noreferrer">{src && src.kind !== 'external' ? <ExternalLink size={14} /> : <Play size={14} />}{src && src.kind !== 'external' ? 'Video does not play? Open it in a new tab' : 'Open the tutorial video'}</a>}
         {t.tutorial ? <p className="whitespace-pre-wrap text-sm text-slate-700">{t.tutorial}</p> : !t.tutorial_url && !t.guide_id && !t.guide_url && !t.server_path && <p className="text-sm text-slate-500">No help has been added for this tool yet.</p>}
         {(t.guide_id || t.guide_url) && <div className="space-y-1"><p className="text-sm font-semibold text-slate-600">User guide</p><div className="flex flex-wrap gap-2">
-          {t.guide_id && <a className="btn-secondary btn-sm inline-flex" href={`/api/files/${t.guide_id}`} download><Download size={14} />{t.guide_name || 'User guide.pdf'}{t.guide_size ? ` (${fileSizeText(t.guide_size)})` : ''}</a>}
-          {t.guide_url && <a className="btn-secondary btn-sm inline-flex" href={t.guide_url} target="_blank" rel="noopener noreferrer" onClick={() => reportLink(t.id, 'guide_link')}><ExternalLink size={14} />{t.guide_id ? 'Open the user guide link' : 'Open the user guide (PDF)'}</a>}</div></div>}
+          {t.guide_id && <a className="btn-secondary btn-sm inline-flex" href={`/api/files/${t.guide_id}`} download onClick={(e) => { if (!ask()) e.preventDefault(); }}><Download size={14} />{t.guide_name || 'User guide.pdf'}{t.guide_size ? ` (${fileSizeText(t.guide_size)})` : ''}</a>}
+          {t.guide_url && <a className="btn-secondary btn-sm inline-flex" href={goUrl(t.id, 'guide=1')} target="_blank" rel="noopener noreferrer" onClick={(e) => { if (!ask()) e.preventDefault(); }}><ExternalLink size={14} />{t.guide_id ? 'Open the user guide link' : 'Open the user guide (PDF)'}</a>}</div></div>}
         {t.server_path && <div className="space-y-1"><p className="text-sm font-semibold text-slate-600">Path of Tutorial Video on ECG Server</p><div className="flex min-w-0 items-start gap-2"><code dir="ltr" className="min-w-0 flex-1 break-all rounded bg-slate-100 px-2 py-1 text-xs text-slate-800">{t.server_path}</code><button type="button" className="btn-ghost btn-sm shrink-0" title="Copy the path" onClick={() => { navigator.clipboard?.writeText(t.server_path!).then(() => toast('Path copied'), () => toast('Could not copy. Select the path and copy it.', 'err')); }}><Copy size={14} />Copy</button></div></div>}
       </div>}
     </div>

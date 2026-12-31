@@ -4,6 +4,7 @@ import { Star, ThumbsUp, Trash2 } from 'lucide-react';
 import { api, fmtDateTime } from '@/lib/client';
 import { FB_BODY_MAX, FB_LABEL, statusesFor } from '@/lib/toolFeedback';
 import { Badge, Spinner, useToast } from './ui';
+import { useProfile } from './profile';
 
 interface Review { id: string; stars: number; body: string | null; author_name: string; created_at: string; mine: boolean }
 interface Msg { id: string; kind: 'help' | 'proposal'; body: string; status: string; author_name: string; author_email: string | null; reply: string | null; replied_by: string | null; replied_at: string | null; created_at: string; mine: boolean; votes: number; voted: boolean; can_answer: boolean; assignee_employee_id: string | null; assignee_name: string | null }
@@ -19,16 +20,16 @@ export function Stars({ value, size = 16, onPick }: { value: number; size?: numb
 
 /** The Feedback tab of a BIM tool: reviews (1 to 5 stars), questions / troubleshooting and update proposals. Open to every signed-in user, general access included. */
 export function ToolFeedback({ toolId, onSummary }: { toolId: string; onSummary?: (s: { n: number; avg: number }) => void }) {
-  const toast = useToast(); const [d, setD] = useState<Resp | null>(null); const [busy, setBusy] = useState(false);
+  const toast = useToast(); const { ask } = useProfile(); const [d, setD] = useState<Resp | null>(null); const [busy, setBusy] = useState(false);
   const [stars, setStars] = useState(0); const [comment, setComment] = useState(''); const [kind, setKind] = useState<'help' | 'proposal'>('help'); const [text, setText] = useState(''); const [ans, setAns] = useState<Record<string, string>>({}); const [st, setSt] = useState<Record<string, string>>({}); const [asg, setAsg] = useState<Record<string, string>>({});
   const base = `/api/bim-tools/${toolId}/feedback`;
   const load = useCallback(async () => { const r = await api<Resp>(base); setD(r); onSummary?.(r.summary); const mine = r.reviews.find((x) => x.mine); if (mine) { setStars(mine.stars); setComment(mine.body ?? ''); } }, [base]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load().catch((e) => toast(e.message, 'err')); }, [load]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const post = async (body: any, ok: string) => { setBusy(true); try { await api(base, { method: 'POST', body }); toast(ok); await load(); return true; } catch (e: any) { toast(e.message, 'err'); return false; } finally { setBusy(false); } };
+  const post = async (body: any, ok: string) => { if (!ask()) return false; setBusy(true); try { await api(base, { method: 'POST', body }); toast(ok); await load(); return true; } catch (e: any) { toast(e.message, 'err'); return false; } finally { setBusy(false); } };
   const del = async (fid: string) => { if (!window.confirm('Delete this?')) return; try { await api(`${base}?fid=${fid}`, { method: 'DELETE' }); await load(); } catch (e: any) { toast(e.message, 'err'); } };
   const answer = async (m: Msg) => { setBusy(true); try { const r: any = await api(base, { method: 'PATCH', body: { id: m.id, reply: ans[m.id]?.trim() || undefined, status: st[m.id] && st[m.id] !== m.status ? st[m.id] : undefined } }); toast(r?.mail ? 'Saved. The sender is notified by e-mail' : 'Saved'); setAns((x) => ({ ...x, [m.id]: '' })); await load(); } catch (e: any) { toast(e.message, 'err'); } finally { setBusy(false); } };
   const assign = async (m: Msg, employee: string | null) => { setBusy(true); try { const r: any = await api(base, { method: 'PATCH', body: { id: m.id, assignee_employee_id: employee } }); toast(employee ? (r?.note === 'no-account' ? 'Assigned and e-mailed. This person has no portal account, so he cannot answer in the portal' : 'Assigned. The engineer is notified by e-mail') : 'Assignment removed'); await load(); } catch (e: any) { toast(e.message, 'err'); } finally { setBusy(false); } };
-  const vote = async (m: Msg) => { try { await api(`${base}/vote`, { method: 'POST', body: { fid: m.id, on: !m.voted } }); await load(); } catch (e: any) { toast(e.message, 'err'); } };
+  const vote = async (m: Msg) => { if (!ask()) return; try { await api(`${base}/vote`, { method: 'POST', body: { fid: m.id, on: !m.voted } }); await load(); } catch (e: any) { toast(e.message, 'err'); } };
   if (!d) return <Spinner label="Loading" />;
   const mineRev = d.reviews.find((r) => r.mine);
   return (<div className="space-y-5">

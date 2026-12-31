@@ -3,6 +3,7 @@ import { ApiError, requireUser } from '@/lib/auth';
 import { one } from '@/lib/db';
 import { getReviewerIds } from '@/lib/ticketAccess';
 import { z } from 'zod';
+import { requireProfile } from '@/lib/profileServer';
 import { logDownload } from '@/lib/toolDownloadsServer';
 export async function GET(_: Request, ctx: { params: Promise<{ id: string }> }) {
   return handle(async () => {
@@ -21,7 +22,9 @@ export async function GET(_: Request, ctx: { params: Promise<{ id: string }> }) 
     if (me.is_guest && a.kind === 'tool_icon' && !(await one('select 1 from bim_tools where icon_id=$1 and general_access', [id]))) throw new ApiError(403, 'This tool is not available for general access');
     if (me.is_guest && a.kind === 'tool_file' && !(await one('select 1 from bim_tool_versions v join bim_tools t on t.id=v.tool_id where v.file_id=$1 and t.general_access', [id]))) throw new ApiError(403, 'This tool is not available for general access');
     if (me.is_guest && a.kind === 'tool_guide' && !(await one('select 1 from bim_tools where guide_id=$1 and general_access', [id]))) throw new ApiError(403, 'This tool is not available for general access');
-    if (a.kind === 'tool_file' || a.kind === 'tool_guide') {   /* the download history (the page of the file never fails because of it) */
+    if (a.kind === 'tool_file' || a.kind === 'tool_guide') {
+      await requireProfile(me);   /* general access: the profile must be complete before a tool or a guide is downloaded */
+      /* the download history (the page of the file never fails because of it) */
       const d = a.kind === 'tool_file' ? await one<any>('select t.id, t.name, v.version from bim_tool_versions v join bim_tools t on t.id=v.tool_id where v.file_id=$1', [id]) : await one<any>('select id, name, null::text as version from bim_tools where guide_id=$1', [id]);
       if (d) await logDownload(me, { toolId: d.id, toolName: d.name, version: d.version, what: a.kind === 'tool_file' ? 'setup' : 'guide' });
     }
